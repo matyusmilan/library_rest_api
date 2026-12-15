@@ -1,6 +1,6 @@
 # Test Suite Documentation
 
-This document describes all 224 test cases organised by type and area.
+This document describes all 229 test cases organised by type and area.
 Run the full suite with:
 
 ```bash
@@ -181,6 +181,23 @@ one copy left. All list endpoints share `limit` (1-100, default 50) and `offset`
 | `test_delete_borrower_holding_a_book_returns_409_and_keeps_the_loan` | `DELETE /borrowers/{id}` | 409 | The borrower and the lent copy are untouched |
 | `test_delete_borrower_after_returning_everything_succeeds` | `DELETE /borrowers/{id}` | 204 | History goes with them; the copy count is unchanged |
 | `test_delete_borrower_leaves_other_borrowers_loans_untouched` | `DELETE /borrowers/{id}` | 204 | Loans of other borrowers survive |
+
+### Concurrency (`tests/integration/test_concurrency.py`)
+
+Every other integration test shares one in-memory connection, so a race cannot show up there.
+These tests use a **file-based SQLite database, several connections and real threads**, and
+repeat each scenario for many rounds. A race cannot be ruled out by a test, only caught with
+high probability. To check that they do catch one, the conditional `UPDATE` in `borrow_book`
+was temporarily replaced with a read-check-write version: 8 borrowers then got 3 copies and the
+tests failed. The tests were stable over 8 consecutive runs, with no `database is locked` errors.
+
+| Test | What it verifies |
+|---|---|
+| `test_concurrent_borrows_never_hand_out_more_copies_than_exist` | 8 borrowers race for 3 copies: exactly 3 get `200`, 5 get `409`, `available_copies` ends at 0 |
+| `test_the_same_borrower_racing_with_themselves_gets_one_copy` | 4 simultaneous borrows by one borrower: one `200`, three `409` (only the partial unique index stops this) |
+| `test_concurrent_returns_of_one_loan_free_exactly_one_copy` | 4 simultaneous returns: one `200`, three `404`, and the copy count does not go above the real total |
+| `test_delete_racing_with_a_borrow_has_only_two_valid_outcomes` | `DELETE` against a borrow of the same book gives `(204, 404)` or `(409, 200)`, never a false "already borrowed" |
+| `test_resizing_during_borrows_keeps_the_copy_counts_consistent` | `PATCH total_copies` against 8 borrows: no `5xx`, `available == total - active loans`, never negative |
 
 ### Lending: copies, borrow and return (`tests/integration/test_lending_api.py`)
 

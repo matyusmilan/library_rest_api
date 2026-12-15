@@ -117,7 +117,8 @@ not individual copies.
 
 Borrowing and returning are atomic. A loan is stored in its own table (`loans`) and the copy
 counter is changed with a conditional `UPDATE ... WHERE available_copies > 0` in the same
-transaction, so concurrent requests cannot hand out the last copy twice. Two database
+transaction, so concurrent requests cannot hand out the last copy twice (covered by
+`tests/integration/test_concurrency.py`, which runs real threads against a file-based database). Two database
 constraints back this up: a `CHECK` that keeps `0 <= available_copies <= total_copies`, and a
 partial unique index that allows only one active loan per borrower and title.
 
