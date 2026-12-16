@@ -58,10 +58,44 @@ The SQLite database file (`library.db`) is created automatically in the project 
 | `GET` | `/borrowers/{borrower_id}` | Get borrower details |
 | `PATCH` | `/borrowers/{borrower_id}` | Change the name or email |
 | `DELETE` | `/borrowers/{borrower_id}` | Delete a borrower (`204`) |
-| `GET` | `/borrowers/{borrower_id}/books` | List borrower's borrowed books |
+| `GET` | `/borrowers/{borrower_id}/books` | List the books a borrower holds right now |
+| `GET` | `/borrowers/{borrower_id}/loans` | A borrower's loan history, returned loans included |
 
 All list endpoints take `limit` (1-100, default 50) and `offset` (default 0) and return items
 ordered by ID, for example `GET /books/available?limit=10&offset=20`. Invalid values return `422`.
+The loan history is the one exception: it lists the **newest loan first**. A loan with
+`returned_at: null` is still active, and timestamps are UTC (`2026-05-01T10:30:00Z`).
+
+## Errors
+
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with the
+content type `application/problem+json`:
+
+```json
+{
+  "type": "urn:library:problem:no-copies-available",
+  "title": "No copies available",
+  "status": 409,
+  "detail": "No copies of book with id 1 are available.",
+  "instance": "/books/1/borrow"
+}
+```
+
+`type` is a stable identifier clients can switch on, `title` is the same for every occurrence of
+a type, `detail` describes this one, and `instance` is the request path.
+
+| Status | `type` (after `urn:library:problem:`) |
+|---|---|
+| 404 | `book-not-found`, `borrower-not-found`, `loan-not-found` |
+| 409 | `duplicate-isbn`, `duplicate-email`, `no-copies-available`, `already-borrowed-by-borrower`, `total-copies-below-loans`, `book-has-active-loans`, `borrower-has-active-loans` |
+| 422 | `validation-error`, with an `errors` list |
+| other | `about:blank`: errors raised by the framework (unknown route, wrong method) and `500`, with the status text as `title` |
+
+A `422` lists each problem as `{"loc": ["body", "title"], "msg": "...", "type": "..."}`. The
+rejected input is not echoed back, and a `500` never exposes internals.
+
+> **Changed in this version:** `detail` used to be a list on `422`. It is now a string, and the
+> list moved to `errors`.
 
 ### Example requests
 
@@ -179,14 +213,18 @@ library/
 │   ├── telemetry.py         # OpenTelemetry setup (console exporters)
 │   ├── database.py          # SQLAlchemy engine and session
 │   ├── exceptions.py        # Domain exceptions raised by the services
-│   ├── error_handlers.py    # Maps domain exceptions to HTTP 404/409 responses
+│   ├── error_handlers.py    # Turns every error into an RFC 9457 problem document
 │   ├── models/
 │   │   ├── book.py          # Book ORM model (title with total/available copies)
 │   │   ├── borrower.py      # Borrower ORM model
-│   │   └── loan.py          # Loan ORM model (one borrowed copy, active until returned)
+│   │   ├── loan.py          # Loan ORM model (one borrowed copy, active until returned)
+│   │   └── types.py         # UTCDateTime column type (timezone-aware UTC on SQLite too)
 │   ├── schemas/
 │   │   ├── book.py          # Book Pydantic schemas
-│   │   └── borrower.py      # Borrower Pydantic schemas
+│   │   ├── borrower.py      # Borrower Pydantic schemas
+│   │   ├── loan.py          # Loan history response
+│   │   ├── patch.py         # Base class for PATCH bodies
+│   │   └── problem.py       # Problem document schemas (for the OpenAPI docs)
 │   ├── routers/
 │   │   ├── books.py         # /books endpoints
 │   │   └── borrowers.py     # /borrowers endpoints

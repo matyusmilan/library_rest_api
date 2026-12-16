@@ -1,6 +1,6 @@
 # Test Suite Documentation
 
-This document describes all 229 test cases organised by type and area.
+This document describes all 267 test cases organised by type and area.
 Run the full suite with:
 
 ```bash
@@ -85,6 +85,21 @@ concurrency tests, not here.
 | `test_get_borrowed_books_returns_books_from_active_loans` | Returns the books of the borrower's active loans |
 | `test_get_borrowed_books_empty` | Returns an empty list when the borrower has no active loans |
 | `test_get_borrowed_books_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` when the borrower ID does not exist |
+| `test_list_borrower_loans_returns_the_requested_page_newest_first` | Filters by borrower, orders by descending ID, applies `limit` and `offset` |
+| `test_list_borrower_loans_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` when the borrower ID does not exist |
+
+### Model types (`tests/unit/test_models_types.py`)
+
+`UTCDateTime` keeps loan timestamps timezone-aware UTC. SQLite stores no time zone and would
+otherwise return them naive, so the API would show an ambiguous time.
+
+| Test | What it verifies |
+|---|---|
+| `test_bind_converts_an_aware_value_to_utc` | A value with another offset is stored as UTC |
+| `test_bind_rejects_a_naive_value` | A naive datetime is rejected instead of guessed |
+| `test_result_marks_a_naive_value_as_utc` | SQLite's naive result is read back as UTC |
+| `test_result_converts_an_aware_value_to_utc` | A database with real zones (for example PostgreSQL) is normalised to UTC |
+| `test_none_passes_through_both_ways` | `NULL` stays `None` (an active loan has no `returned_at`) |
 
 ### Database Dependency (`tests/unit/test_database.py`)
 
@@ -159,6 +174,38 @@ one copy left. All list endpoints share `limit` (1-100, default 50) and `offset`
 | `test_borrowers_limit_and_offset_select_a_page` | `/borrowers/` | Paging works |
 | `test_borrowers_default_page_size_is_50` | `/borrowers/` | 51 borrowers yield 50 items |
 | `test_borrowers_invalid_pagination_returns_422` | `/borrowers/` | Same invalid values rejected |
+| `test_loan_history_is_empty_for_a_borrower_who_never_borrowed` | `/borrowers/{id}/loans` | Empty list |
+| `test_loan_history_of_an_unknown_borrower_returns_404` | `/borrowers/{id}/loans` | Non-existent borrower |
+| `test_active_loan_has_no_return_time` | `/borrowers/{id}/loans` | Exactly `id`, `book_id`, `borrower_id`, `borrowed_at`, `returned_at`; `returned_at` is `null` |
+| `test_returned_loan_stays_in_the_history_with_its_return_time` | `/borrowers/{id}/loans` | A return sets `returned_at`; the loan leaves `/borrowers/{id}/books` but stays here |
+| `test_loan_history_is_newest_first_and_keeps_repeat_loans_of_one_book` | `/borrowers/{id}/loans` | Descending ID order; the same title borrowed twice appears twice |
+| `test_loan_history_lists_only_that_borrowers_loans` | `/borrowers/{id}/loans` | Other borrowers' loans are not included |
+| `test_loan_timestamps_are_utc_and_ordered` | `/borrowers/{id}/loans` | Both timestamps carry a UTC offset, `borrowed_at <= returned_at <= now` |
+| `test_deleting_a_book_removes_its_loans_from_the_history` | `/borrowers/{id}/loans` | The documented rule: a deleted book's loan history goes with it |
+| `test_loan_history_limit_and_offset_page_through_newest_first` | `/borrowers/{id}/loans` | Pages follow newest-first order; an offset past the end is empty |
+| `test_loan_history_default_page_size_is_50` | `/borrowers/{id}/loans` | 51 loans yield 50 items |
+| `test_loan_history_invalid_pagination_returns_422` | `/borrowers/{id}/loans` | Same invalid values rejected |
+
+### Error format (`tests/integration/test_error_format.py`)
+
+Every error is an RFC 9457 problem document (`application/problem+json`) with `type`, `title`,
+`status`, `detail` and `instance`. Validation errors add `errors`.
+
+| Test | Trigger | What it verifies |
+|---|---|---|
+| `test_not_found_is_a_problem_document` | `GET /books/9999` | The whole body: `type` `urn:library:problem:book-not-found`, `title`, `status`, `detail`, `instance` |
+| `test_conflict_is_a_problem_document` | duplicate ISBN | `409`, type `duplicate-isbn`, title `Duplicate ISBN` (acronym restored), `instance` is the request path |
+| `test_conflicts_of_one_status_have_distinct_types` | no copy left / already holds one | Two `409`s are told apart by `type`, not by parsing `detail` |
+| `test_validation_error_is_a_problem_document_with_errors` | `POST /books/ {}` | `422`, `detail` is a string, `errors` lists the missing fields |
+| `test_validation_errors_carry_only_location_message_and_type` | 300-character title | Each error has only `loc`, `msg`, `type`, and the rejected input is not echoed back |
+| `test_malformed_json_is_a_problem_document` | unclosed JSON | `422` problem document |
+| `test_invalid_query_parameter_is_a_problem_document` | `?limit=0` | `loc` is `["query", "limit"]` |
+| `test_unknown_route_is_a_problem_document` | `GET /nope` | `404`, `type` `about:blank`, `title` `Not Found` |
+| `test_method_not_allowed_keeps_the_allow_header` | `DELETE /borrowers/` | `405` problem document, and the `Allow` header is kept |
+| `test_unexpected_error_is_a_generic_problem_document` | the session dependency raises | `500`, generic `detail`, the exception text is not exposed |
+| `test_status_member_matches_the_http_status` | four different errors | `status` in the body equals the HTTP status |
+| `test_openapi_documents_the_validation_problem_not_the_old_default` | `GET /openapi.json` | The `422` response is documented as `application/problem+json` only |
+| `test_non_standard_status_code_still_gets_a_problem_document` | `HTTPException(499)` | A code with no standard reason phrase gets the title `Error` |
 
 ### Update and delete (`tests/integration/test_update_delete_api.py`)
 
