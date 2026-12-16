@@ -462,8 +462,7 @@ independently of any framework or DB internals.
 
 | Test | Input | Expected | Why |
 |---|---|---|---|
-| `test_borrow_borrower_id_zero_returns_422` | `0` | 422 | Violates `gt=0` |
-| `test_borrow_borrower_id_negative_returns_422` | `-1` | 422 | Violates `gt=0` |
+| `test_borrow_borrower_id_not_positive_returns_422` (`0`, `-1`) | `0`, `-1` | 422 | Violates `gt=0` |
 | `test_borrow_borrower_id_one_is_valid_gt_constraint` | `1` | 404 | Passes `gt=0`; borrower not found is a business error, not a validation error |
 | `test_return_borrower_id_not_positive_returns_422` | `0`, `-1` | 422 | The return endpoint enforces the same constraint |
 
@@ -474,18 +473,8 @@ Hyphens and spaces are stripped before matching.
 
 | Test | Input | Expected | Why |
 |---|---|---|---|
-| `test_book_isbn10_compact_valid` | `"0306406152"` | 201 | Valid ISBN-10 |
-| `test_book_isbn10_hyphenated_valid` | `"0-306-40615-2"` | 201 | Valid ISBN-10 with hyphens |
-| `test_book_isbn10_with_x_check_digit_valid` | `"0-306-40615-X"` | 201 | `X` is a valid ISBN-10 check digit |
-| `test_book_isbn13_compact_valid` | `"9780306406157"` | 201 | Valid ISBN-13 |
-| `test_book_isbn13_hyphenated_valid` | `"978-0-306-40615-7"` | 201 | Valid ISBN-13 with hyphens |
-| `test_book_isbn13_979_prefix_valid` | `"9790306406157"` | 201 | ISBN-13 with `979` prefix |
-| `test_book_isbn_random_string_returns_422` | `"notanisbn"` | 422 | Not a valid ISBN format |
-| `test_book_isbn_all_letters_returns_422` | `"ABCDEFGHIJ"` | 422 | Letters only |
-| `test_book_isbn_wrong_length_digits_returns_422` | `"12345678901"` | 422 | 11 digits — no valid ISBN length |
-| `test_book_isbn13_wrong_prefix_returns_422` | `"9770306406157"` | 422 | Prefix `977` is not valid for ISBN-13 |
-| `test_book_isbn_special_characters_returns_422` | `"!@#$%^&*()"` | 422 | Special characters |
-| `test_book_isbn13_with_spaces_valid` | `"978 0 306 40615 7"` | 201 | Spaces are ignored, like hyphens |
+| `test_book_valid_isbn_returns_201` (7 cases) | `"0306406152"`, `"0-306-40615-2"`, `"0-306-40615-X"`, `"9780306406157"`, `"978-0-306-40615-7"`, `"978 0 306 40615 7"`, `"9790306406157"` | 201 | ISBN-10 and ISBN-13, compact or with hyphens/spaces, `X` check digit, `979` prefix |
+| `test_book_invalid_isbn_returns_422` (5 cases) | `"notanisbn"`, `"ABCDEFGHIJ"`, `"12345678901"`, `"9770306406157"`, `"!@#$%^&*()"` | 422 | Random string, letters only, 11 digits, prefix `977`, special characters |
 | `test_invalid_isbn_message_explains_the_accepted_formats` | `"notanisbn"` | 422 | The error message lists the accepted formats |
 
 ### SQL Injection Resistance

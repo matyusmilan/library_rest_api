@@ -72,58 +72,34 @@ def test_book_total_copies_out_of_range_or_invalid_returns_422(book_client, copi
 # ---------------------------------------------------------------------------
 
 
-def test_book_isbn10_compact_valid(book_client):
-    # compact ISBN-10 without hyphens
-    assert book_client.create_book(book_payload(isbn="0306406152")).status_code == 201
+@pytest.mark.parametrize(
+    "isbn",
+    [
+        pytest.param("0306406152", id="isbn10-compact"),
+        pytest.param("0-306-40615-2", id="isbn10-hyphenated"),
+        pytest.param("0-306-40615-X", id="isbn10-x-check-digit"),
+        pytest.param("9780306406157", id="isbn13-compact"),
+        pytest.param("978-0-306-40615-7", id="isbn13-hyphenated"),
+        pytest.param("978 0 306 40615 7", id="isbn13-spaces-ignored"),
+        pytest.param("9790306406157", id="isbn13-979-prefix"),
+    ],
+)
+def test_book_valid_isbn_returns_201(book_client, isbn: str):
+    assert book_client.create_book(book_payload(isbn=isbn)).status_code == 201
 
 
-def test_book_isbn10_hyphenated_valid(book_client):
-    assert book_client.create_book(book_payload(isbn="0-306-40615-2")).status_code == 201
-
-
-def test_book_isbn10_with_x_check_digit_valid(book_client):
-    # X is a valid check digit for ISBN-10
-    assert book_client.create_book(book_payload(isbn="0-306-40615-X")).status_code == 201
-
-
-def test_book_isbn13_compact_valid(book_client):
-    assert book_client.create_book(book_payload(isbn="9780306406157")).status_code == 201
-
-
-def test_book_isbn13_hyphenated_valid(book_client):
-    assert book_client.create_book(book_payload(isbn="978-0-306-40615-7")).status_code == 201
-
-
-def test_book_isbn13_with_spaces_valid(book_client):
-    # spaces are ignored, like hyphens
-    assert book_client.create_book(book_payload(isbn="978 0 306 40615 7")).status_code == 201
-
-
-def test_book_isbn13_979_prefix_valid(book_client):
-    # ISBN-13 can start with 979 as well as 978
-    assert book_client.create_book(book_payload(isbn="9790306406157")).status_code == 201
-
-
-def test_book_isbn_random_string_returns_422(book_client):
-    assert book_client.create_book(book_payload(isbn="notanisbn")).status_code == 422
-
-
-def test_book_isbn_all_letters_returns_422(book_client):
-    assert book_client.create_book(book_payload(isbn="ABCDEFGHIJ")).status_code == 422
-
-
-def test_book_isbn_wrong_length_digits_returns_422(book_client):
-    # 11 digits — not a valid ISBN-10 or ISBN-13 length
-    assert book_client.create_book(book_payload(isbn="12345678901")).status_code == 422
-
-
-def test_book_isbn13_wrong_prefix_returns_422(book_client):
-    # ISBN-13 must start with 978 or 979; 977 is invalid
-    assert book_client.create_book(book_payload(isbn="9770306406157")).status_code == 422
-
-
-def test_book_isbn_special_characters_returns_422(book_client):
-    assert book_client.create_book(book_payload(isbn="!@#$%^&*()")).status_code == 422
+@pytest.mark.parametrize(
+    "isbn",
+    [
+        pytest.param("notanisbn", id="random-string"),
+        pytest.param("ABCDEFGHIJ", id="all-letters"),
+        pytest.param("12345678901", id="11-digits"),
+        pytest.param("9770306406157", id="isbn13-977-prefix"),
+        pytest.param("!@#$%^&*()", id="special-characters"),
+    ],
+)
+def test_book_invalid_isbn_returns_422(book_client, isbn: str):
+    assert book_client.create_book(book_payload(isbn=isbn)).status_code == 422
 
 
 def test_invalid_isbn_message_explains_the_accepted_formats(book_client):
@@ -140,16 +116,11 @@ def test_invalid_isbn_message_explains_the_accepted_formats(book_client):
 # ---------------------------------------------------------------------------
 
 
-def test_borrow_borrower_id_zero_returns_422(book_client, make_book):
+@pytest.mark.parametrize("borrower_id", [0, -1])
+def test_borrow_borrower_id_not_positive_returns_422(book_client, make_book, borrower_id: int):
     book = make_book()
 
-    assert book_client.borrow_book(book["id"], 0).status_code == 422
-
-
-def test_borrow_borrower_id_negative_returns_422(book_client, make_book):
-    book = make_book()
-
-    assert book_client.borrow_book(book["id"], -1).status_code == 422
+    assert book_client.borrow_book(book["id"], borrower_id).status_code == 422
 
 
 def test_borrow_borrower_id_one_is_valid_gt_constraint(book_client, make_book):
