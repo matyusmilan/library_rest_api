@@ -16,12 +16,11 @@ from app.schemas.borrower import BorrowerCreate, BorrowerUpdate
 from app.services.borrower_service import (
     create_borrower,
     delete_borrower,
-    get_borrowed_books,
     get_borrower,
     list_borrowers,
     update_borrower,
 )
-from tests.unit.factories import make_book, make_borrower
+from tests.unit.factories import make_borrower
 
 # ---------------------------------------------------------------------------
 # create_borrower
@@ -87,41 +86,6 @@ def test_get_borrower_not_found_raises_not_found(mock_db):
 
     with pytest.raises(BorrowerNotFoundError):
         get_borrower(mock_db, borrower_id=99)
-
-
-# ---------------------------------------------------------------------------
-# get_borrowed_books
-# ---------------------------------------------------------------------------
-
-
-def _stub_active_loan_books(mock_db, borrower, books):
-    """Stub the borrower lookup and the join query over active loans."""
-    mock_db.query.return_value.filter.return_value.first.return_value = borrower
-    mock_db.query.return_value.join.return_value.filter.return_value.all.return_value = books
-
-
-def test_get_borrowed_books_returns_books_from_active_loans(mock_db):
-    books = [make_book(id=1, available_copies=0), make_book(id=2, isbn="000", available_copies=0)]
-    _stub_active_loan_books(mock_db, make_borrower(), books)
-
-    result = get_borrowed_books(mock_db, borrower_id=1)
-
-    assert result == books
-
-
-def test_get_borrowed_books_empty(mock_db):
-    _stub_active_loan_books(mock_db, make_borrower(), [])
-
-    result = get_borrowed_books(mock_db, borrower_id=1)
-
-    assert result == []
-
-
-def test_get_borrowed_books_borrower_not_found_raises_not_found(mock_db):
-    mock_db.query.return_value.filter.return_value.first.return_value = None
-
-    with pytest.raises(BorrowerNotFoundError):
-        get_borrowed_books(mock_db, borrower_id=99)
 
 
 # ---------------------------------------------------------------------------

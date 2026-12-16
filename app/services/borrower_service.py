@@ -2,7 +2,6 @@ from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session
 
 from app.exceptions import BorrowerHasActiveLoansError, BorrowerNotFoundError, DuplicateEmailError
-from app.models.book import Book
 from app.models.borrower import Borrower
 from app.models.loan import Loan
 from app.schemas.borrower import BorrowerCreate, BorrowerUpdate
@@ -77,14 +76,3 @@ def delete_borrower(db: Session, borrower_id: int) -> None:
         db.rollback()
         raise BorrowerHasActiveLoansError(borrower_id)
     db.commit()
-
-
-def get_borrowed_books(db: Session, borrower_id: int) -> list[Book]:
-    """Return the books a borrower currently has. Raises BorrowerNotFoundError if missing."""
-    get_borrower(db, borrower_id)
-    return (
-        db.query(Book)
-        .join(Loan, Loan.book_id == Book.id)
-        .filter(Loan.borrower_id == borrower_id, Loan.returned_at.is_(None))
-        .all()
-    )

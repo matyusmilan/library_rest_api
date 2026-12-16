@@ -5,7 +5,7 @@ from app.database import get_db
 from app.routers.pagination import Pagination, pagination
 from app.schemas.book import BookResponse
 from app.schemas.borrower import BorrowerCreate, BorrowerResponse, BorrowerUpdate
-from app.services import borrower_service
+from app.services import borrower_service, loan_service
 
 router = APIRouter(prefix="/borrowers", tags=["borrowers"])
 
@@ -80,4 +80,4 @@ def get_borrowed_books(borrower_id: int, db: Session = Depends(get_db)) -> list[
 
     Returns 404 if borrower not found.
     """
-    return borrower_service.get_borrowed_books(db, borrower_id)
+    return loan_service.get_borrowed_books(db, borrower_id)

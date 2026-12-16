@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.routers.pagination import Pagination, pagination
 from app.schemas.book import BookCreate, BookResponse, BookUpdate, LoanRequest
-from app.services import book_service
+from app.services import book_service, loan_service
 
 router = APIRouter(prefix="/books", tags=["books"])
 
@@ -86,7 +86,7 @@ def borrow_book(book_id: int, body: LoanRequest, db: Session = Depends(get_db)) 
     Returns 404 if the book or borrower does not exist. Returns 409 if no copy is
     available, or if the borrower already holds a copy of this book.
     """
-    return book_service.borrow_book(db, book_id, body.borrower_id)
+    return loan_service.borrow_book(db, book_id, body.borrower_id)
 
 
 @router.post(
@@ -100,4 +100,4 @@ def return_book(book_id: int, body: LoanRequest, db: Session = Depends(get_db)) 
 
     Returns 404 if the book, the borrower or the borrower's active loan does not exist.
     """
-    return book_service.return_book(db, book_id, body.borrower_id)
+    return loan_service.return_book(db, book_id, body.borrower_id)
