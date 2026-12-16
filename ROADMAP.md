@@ -146,6 +146,10 @@ None of these is urgent. Each is a real limit, found while building this.
 - **Telemetry is console-only.** Production needs an OTLP exporter chosen from the standard
   `OTEL_EXPORTER_OTLP_*` environment variables, more metrics (returns, active loans), and log
   lines that carry the trace id. `configure_otel()` has no test by design.
+- **Paging order is not tested.** Removing `order_by(...id)` from the list queries breaks no
+  test, because SQLite returns rowid order for a full scan anyway. Mutation testing found this,
+  and the line is marked as an equivalent mutant on SQLite. On another database the order would
+  be undefined without it, so a test run on PostgreSQL would be needed to pin it.
 - **SQLite only.** PostgreSQL supports the conditional `UPDATE` and the partial unique index, and
   the foreign-key pragma is already guarded to SQLite. It would need a database service in CI,
   and would make the concurrency tests stricter, because it takes real row locks.

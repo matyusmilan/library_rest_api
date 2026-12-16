@@ -1,6 +1,6 @@
 # Test Suite Documentation
 
-This document describes all 294 test cases organised by type and area.
+This document describes all 316 test cases organised by type and area.
 Run the full suite with:
 
 ```bash
@@ -46,7 +46,7 @@ a test fails. It **survives** when every test still passes, which means the test
 that bug.
 
 ```bash
-uv run mutmut run               # about 4 minutes; creates the ignored mutants/ folder
+uv run mutmut run               # about 2-3 minutes; creates the ignored mutants/ folder
 uv run mutmut results           # lists the mutants that survived
 uv run mutmut show <name>       # shows the change a surviving mutant made
 ```
@@ -55,7 +55,42 @@ A survivor is either a **gap in the tests**, fixed by writing a test, or an **eq
 a change that does not alter the behaviour (for example `db.query(None)`, where SQLAlchemy finds
 the table from the filter anyway). Equivalent mutants are marked in the code with
 `# pragma: no mutate` and the reason. mutmut changes code inside functions only, so module-level
-definitions (such as the counter's name) need their own tests.
+definitions need their own tests (this is why the counter is built in `create_borrowed_counter`).
+
+**Current score: 482 of 483 mutants killed (99.8%).**
+
+| Run | Mutants | Killed | Survived |
+|---|---|---|---|
+| First run, before any change | 510 | 426 | 82 |
+| After the new tests and the equivalent-mutant marks | 483 | 482 | 1 |
+
+What the first run found, and how each group was settled:
+
+| Survivors | Verdict | Settled by |
+|---|---|---|
+| A delete, a stock resize or a return without its `WHERE id = ...` | **Gap**: it would change *every* book, borrower or loan, and no test checked that the others stay as they were | Tests that create a second record and check it is untouched |
+| The span name and attributes, and the counter's name, unit, description and step | **Gap**: the README promises them, no test pinned them | `test_telemetry.py`, reading spans and metrics back from in-memory recorders |
+| The ids and the wording in error details | **Gap** | One test per domain error, comparing the whole `detail` |
+| Spaces in an ISBN, the ISBN error message | **Gap** | Two tests |
+| The OpenAPI title, description and version | **Gap** | `test_openapi.py`, which also pins the exact list of endpoints |
+| `synchronize_session=None` instead of `False` (5) | **Equivalent**: SQLAlchemy treats `None` as `False` | `# pragma: no mutate` |
+| `db.query(None)` with a filter (2), `join(Loan, None)` | **Equivalent**: SQLAlchemy finds the table, and the single foreign key gives the same join | `# pragma: no mutate` |
+| `order_by(None)` in the two list functions | **Equivalent on SQLite only**: a full scan returns rowid order anyway, so no test can see it here. It is still needed on other databases, see `ROADMAP.md` | `# pragma: no mutate`, with a comment |
+| The metric name upper-cased, `version` removed, `timezone=False` | **Equivalent**: OpenTelemetry lower-cases names, `0.1.0` is FastAPI's default, SQLite stores no zone | `# pragma: no mutate`; each was checked by running the change |
+
+**The one survivor left** is the default `configure_telemetry=True` of `create_app`. Every test
+passes `False` on purpose, because the console exporters must not run in tests, so only a test
+that starts the real entry point (`asgi.py`) can notice it. It is left unmarked on purpose: it
+is a real gap, closed by the end-to-end suite in `ROADMAP.md` (item 5).
+
+**Two things to know when running it:**
+- mutmut remembers which tests cover which function. After moving lines around, delete the
+  `mutants/` folder before running, otherwise mutants may be checked against a stale, too short
+  list of tests and survive for no reason. This happened once while adding the marks: three
+  mutants "survived", and running the suite by hand with the mutant switched on killed them.
+- mutmut runs pytest more than once in one process, so a test must not assume it is the first
+  to set up global state. The telemetry tests attach to whatever tracer provider is active
+  instead of installing their own.
 
 ---
 
@@ -272,6 +307,35 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_status_member_matches_the_http_status` | four different errors | `status` in the body equals the HTTP status |
 | `test_openapi_documents_the_validation_problem_not_the_old_default` | `GET /openapi.json` | The `422` response is documented as `application/problem+json` only |
 | `test_non_standard_status_code_still_gets_a_problem_document` | `HTTPException(499)` | A code with no standard reason phrase gets the title `Error` |
+| `test_borrower_not_found_detail_names_the_borrower` | `GET /borrowers/9999` | The `detail` names the missing borrower |
+| `test_loan_not_found_detail_names_the_book_and_the_borrower` | return without a loan | The `detail` names both |
+| `test_duplicate_email_detail_names_the_email` | duplicate e-mail | The `detail` names the e-mail |
+| `test_no_copies_detail_names_the_book` | no copy left | The `detail` names the book |
+| `test_already_borrowed_detail_names_the_book_and_the_borrower` | second borrow of one title | The `detail` names both |
+| `test_total_copies_below_loans_detail_names_the_book_and_the_loan_count` | resize below the loans | The `detail` names the book and how many copies are out |
+| `test_delete_book_on_loan_detail_names_the_book` | delete while on loan | The `detail` names the book |
+| `test_delete_borrower_holding_a_book_detail_names_the_borrower` | delete while holding a book | The `detail` names the borrower |
+
+### OpenAPI contract (`tests/integration/test_openapi.py`)
+
+| Test | What it verifies |
+|---|---|
+| `test_openapi_lists_exactly_the_documented_endpoints` | The schema has exactly the 15 operations the README lists, no more and no fewer |
+| `test_openapi_info_names_the_service` | The title and the description |
+| `test_openapi_version_matches_the_project_version` | The API version equals `version` in `pyproject.toml` |
+
+### Telemetry (`tests/integration/test_telemetry.py`)
+
+Spans and metrics are recorded in memory and read back, so names, attributes and values are
+checked. The span recorder attaches to the active tracer provider, because a global provider can
+be set only once per process and pytest may run more than once in one process.
+
+| Test | What it verifies |
+|---|---|
+| `test_borrow_records_a_span_describing_the_loan` | One `book.borrow` span with exactly `book.id`, `borrower.id` and `book.title`, not marked as an error |
+| `test_borrow_increments_the_counter_by_one_per_loan` | `books.borrowed_total` grows by exactly 1, under the book and borrower attributes |
+| `test_the_counter_is_a_monotonic_sum_with_the_documented_name_unit_and_description` | The counter's name, unit (`1`), description, and that it only grows |
+| `test_failed_borrow_marks_the_span_as_error_and_is_not_counted` | A `404` borrow: the span has an ERROR status naming `BookNotFoundError` and an `exception` event, and nothing is counted |
 
 ### Update and delete (`tests/integration/test_update_delete_api.py`)
 
@@ -291,6 +355,8 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_delete_book_with_a_copy_on_loan_returns_409_and_keeps_everything` | `DELETE /books/{id}` | 409 | The book and the borrower's loan are untouched |
 | `test_delete_book_after_every_copy_is_returned_succeeds` | `DELETE /books/{id}` | 204 | The loan history goes with it (foreign keys would reject the delete otherwise) |
 | `test_delete_book_leaves_other_loans_untouched` | `DELETE /books/{id}` | 204 | Loans of other books survive |
+| `test_delete_book_leaves_other_books_untouched` | `DELETE /books/{id}` | 204 | Only that book is deleted, the others stay |
+| `test_patch_total_copies_leaves_other_books_untouched` | `PATCH /books/{id}` | 200 | Resizing one book does not change another |
 | `test_patch_borrower_changes_only_the_sent_fields` | `PATCH /borrowers/{id}` | 200 | Other fields keep their values |
 | `test_patch_borrower_email_of_another_borrower_returns_409` | `PATCH /borrowers/{id}` | 409 | The email stays unchanged |
 | `test_patch_borrower_with_its_own_email_is_not_a_conflict` | `PATCH /borrowers/{id}` | 200 | Re-sending the current email is fine |
@@ -302,6 +368,8 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_delete_borrower_holding_a_book_returns_409_and_keeps_the_loan` | `DELETE /borrowers/{id}` | 409 | The borrower and the lent copy are untouched |
 | `test_delete_borrower_after_returning_everything_succeeds` | `DELETE /borrowers/{id}` | 204 | History goes with them; the copy count is unchanged |
 | `test_delete_borrower_leaves_other_borrowers_loans_untouched` | `DELETE /borrowers/{id}` | 204 | Loans of other borrowers survive |
+| `test_delete_borrower_leaves_other_borrowers_untouched` | `DELETE /borrowers/{id}` | 204 | Only that borrower is deleted, the others stay |
+| `test_delete_borrower_keeps_the_loan_history_of_other_borrowers` | `DELETE /borrowers/{id}` | 204 | Only that borrower's returned loans are deleted |
 
 ### Concurrency (`tests/integration/test_concurrency.py`)
 
@@ -340,6 +408,7 @@ at a time, a return frees exactly one copy, and
 | `test_repeated_return_returns_404_and_does_not_inflate_copies` | 404 | A second return cannot push `available_copies` above the real number |
 | `test_return_of_unknown_book_returns_404` | 404 | Non-existent book ID |
 | `test_return_by_unknown_borrower_returns_404` | 404 | Non-existent borrower ID |
+| `test_returning_one_title_keeps_the_borrowers_other_loans` | 200 | A borrower holding two titles returns one: only that loan closes and only that copy comes back |
 | `test_available_copies_equals_total_minus_active_loans` | – | Invariant after several borrows and one return, checked through the API only |
 
 ### Database constraints (`tests/integration/test_db_constraints.py`)
@@ -416,6 +485,8 @@ Hyphens and spaces are stripped before matching.
 | `test_book_isbn_wrong_length_digits_returns_422` | `"12345678901"` | 422 | 11 digits — no valid ISBN length |
 | `test_book_isbn13_wrong_prefix_returns_422` | `"9770306406157"` | 422 | Prefix `977` is not valid for ISBN-13 |
 | `test_book_isbn_special_characters_returns_422` | `"!@#$%^&*()"` | 422 | Special characters |
+| `test_book_isbn13_with_spaces_valid` | `"978 0 306 40615 7"` | 201 | Spaces are ignored, like hyphens |
+| `test_invalid_isbn_message_explains_the_accepted_formats` | `"notanisbn"` | 422 | The error message lists the accepted formats |
 
 ### SQL Injection Resistance
 
