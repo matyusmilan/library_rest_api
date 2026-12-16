@@ -19,7 +19,12 @@ from app.exceptions import (
     NoCopiesAvailableError,
 )
 from app.models.loan import Loan
-from app.services.loan_service import borrow_book, get_borrowed_books, return_book
+from app.services.loan_service import (
+    borrow_book,
+    get_borrowed_books,
+    list_borrower_loans,
+    return_book,
+)
 from tests.unit.factories import make_book, make_borrower
 from tests.unit.stubs import stub_lookups, stub_update_rowcount
 
@@ -180,3 +185,28 @@ def test_get_borrowed_books_borrower_not_found_raises_not_found(mock_db):
 
     with pytest.raises(BorrowerNotFoundError):
         get_borrowed_books(mock_db, borrower_id=99)
+
+
+# ---------------------------------------------------------------------------
+# list_borrower_loans
+# ---------------------------------------------------------------------------
+
+
+def test_list_borrower_loans_returns_the_requested_page_newest_first(mock_db):
+    loans = [Loan(id=2, book_id=1, borrower_id=1), Loan(id=1, book_id=1, borrower_id=1)]
+    mock_db.query.return_value.filter.return_value.first.return_value = make_borrower()
+    ordered = mock_db.query.return_value.filter.return_value.order_by.return_value
+    ordered.limit.return_value.offset.return_value.all.return_value = loans
+
+    result = list_borrower_loans(mock_db, borrower_id=1, limit=10, offset=20)
+
+    assert result == loans
+    ordered.limit.assert_called_once_with(10)
+    ordered.limit.return_value.offset.assert_called_once_with(20)
+
+
+def test_list_borrower_loans_borrower_not_found_raises_not_found(mock_db):
+    mock_db.query.return_value.filter.return_value.first.return_value = None
+
+    with pytest.raises(BorrowerNotFoundError):
+        list_borrower_loans(mock_db, borrower_id=99, limit=50, offset=0)

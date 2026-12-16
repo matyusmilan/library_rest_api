@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, text
+from sqlalchemy import ForeignKey, Index, Integer, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.types import UTCDateTime
 
 
 class Loan(Base):
@@ -29,11 +30,9 @@ class Loan(Base):
     book_id: Mapped[int] = mapped_column(Integer, ForeignKey("books.id"), nullable=False)
     borrower_id: Mapped[int] = mapped_column(Integer, ForeignKey("borrowers.id"), nullable=False)
     borrowed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+        UTCDateTime(), nullable=False, default=lambda: datetime.now(UTC)
     )
-    returned_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
+    returned_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, default=None)
 
     book: Mapped["Book"] = relationship("Book", back_populates="loans")  # noqa: F821
     borrower: Mapped["Borrower"] = relationship("Borrower", back_populates="loans")  # noqa: F821

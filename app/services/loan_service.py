@@ -112,6 +112,24 @@ def return_book(db: Session, book_id: int, borrower_id: int) -> Book:
     return book
 
 
+def list_borrower_loans(db: Session, borrower_id: int, limit: int, offset: int) -> list[Loan]:
+    """Return a borrower's loans, active and returned, newest first.
+
+    Raises BorrowerNotFoundError if the borrower does not exist. The id grows with every
+    new loan, so descending id is newest first and the order is deterministic. A loan
+    added between two page requests shifts the later pages by one (offset paging).
+    """
+    get_borrower(db, borrower_id)
+    return (
+        db.query(Loan)
+        .filter(Loan.borrower_id == borrower_id)
+        .order_by(Loan.id.desc())
+        .limit(limit)
+        .offset(offset)
+        .all()
+    )
+
+
 def get_borrowed_books(db: Session, borrower_id: int) -> list[Book]:
     """Return the books a borrower currently has. Raises BorrowerNotFoundError if missing."""
     get_borrower(db, borrower_id)

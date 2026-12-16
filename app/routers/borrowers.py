@@ -5,6 +5,7 @@ from app.database import get_db
 from app.routers.pagination import Pagination, pagination
 from app.schemas.book import BookResponse
 from app.schemas.borrower import BorrowerCreate, BorrowerResponse, BorrowerUpdate
+from app.schemas.loan import LoanResponse
 from app.services import borrower_service, loan_service
 
 router = APIRouter(prefix="/borrowers", tags=["borrowers"])
@@ -68,6 +69,21 @@ def delete_borrower(borrower_id: int, db: Session = Depends(get_db)) -> None:
     Returns 404 if the borrower does not exist, and 409 while they hold a borrowed book.
     """
     borrower_service.delete_borrower(db, borrower_id)
+
+
+@router.get(
+    "/{borrower_id}/loans",
+    response_model=list[LoanResponse],
+    summary="List a borrower's loan history",
+)
+def list_borrower_loans(
+    borrower_id: int, page: Pagination = Depends(pagination), db: Session = Depends(get_db)
+) -> list[LoanResponse]:
+    """Return every loan of the borrower, active and returned, newest first.
+
+    Returns 404 if the borrower does not exist.
+    """
+    return loan_service.list_borrower_loans(db, borrower_id, page.limit, page.offset)
 
 
 @router.get(
