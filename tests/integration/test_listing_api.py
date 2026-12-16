@@ -10,53 +10,35 @@ Integration tests for the list endpoints and their shared `limit` / `offset` pag
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 
-BOOK_LISTS = ["/books/", "/books/available"]
+# The two book lists, named by the BookClient method that calls them.
+BOOK_LISTS = [
+    pytest.param("list_books", id="/books/"),
+    pytest.param("list_available_books", id="/books/available"),
+]
+
+INVALID_PAGING = [
+    pytest.param({"limit": 0}, id="limit=0"),
+    pytest.param({"limit": 101}, id="limit=101"),
+    pytest.param({"limit": "abc"}, id="limit=abc"),
+    pytest.param({"offset": -1}, id="offset=-1"),
+    pytest.param({"offset": "x"}, id="offset=x"),
+]
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
-def _isbn(n: int) -> str:
-    return f"978000000{n:04d}"  # 13 digits, accepted by the ISBN validator
-
-
-def _create_book(client: TestClient, n: int = 1, copies: int = 1) -> dict:
-    payload = {"title": f"Book {n}", "author": "Author", "isbn": _isbn(n), "total_copies": copies}
-    response = client.post("/books/", json=payload)
-    assert response.status_code == 201
-    return response.json()
-
-
-def _create_borrower(client: TestClient, n: int = 1) -> dict:
-    payload = {"name": f"User {n}", "email": f"user{n}@example.com"}
-    response = client.post("/borrowers/", json=payload)
-    assert response.status_code == 201
-    return response.json()
-
-
-def _borrow(client: TestClient, book_id: int, borrower_id: int) -> None:
-    response = client.post(f"/books/{book_id}/borrow", json={"borrower_id": borrower_id})
-    assert response.status_code == 200
-
-
-def _return(client: TestClient, book_id: int, borrower_id: int) -> None:
-    response = client.post(f"/books/{book_id}/return", json={"borrower_id": borrower_id})
-    assert response.status_code == 200
-
-
-def _loans(client: TestClient, borrower_id: int, query: str = "") -> list[dict]:
-    response = client.get(f"/borrowers/{borrower_id}/loans{query}")
-    assert response.status_code == 200
-    return response.json()
-
-
-def _ids(client: TestClient, url: str) -> list[int]:
-    response = client.get(url)
+def _ids(response) -> list[int]:
     assert response.status_code == 200
     return [item["id"] for item in response.json()]
+
+
+def _loans(borrower_client, borrower_id: int, **params) -> list[dict]:
+    response = borrower_client.list_loans(borrower_id, **params)
+    assert response.status_code == 200
+    return response.json()
 
 
 # ---------------------------------------------------------------------------
@@ -64,45 +46,44 @@ def _ids(client: TestClient, url: str) -> list[int]:
 # ---------------------------------------------------------------------------
 
 
-def test_books_lists_every_book_including_fully_borrowed_ones(client: TestClient):
-    borrowed_out = _create_book(client, 1)
-    in_stock = _create_book(client, 2)
-    borrower = _create_borrower(client)
-    client.post(f"/books/{borrowed_out['id']}/borrow", json={"borrower_id": borrower["id"]})
+def test_books_lists_every_book_including_fully_borrowed_ones(
+    book_client, make_book, make_borrower, lend
+):
+    borrowed_out, in_stock = make_book(), make_book()
+    lend(borrowed_out, make_borrower())
 
-    assert _ids(client, "/books/") == [borrowed_out["id"], in_stock["id"]]
-
-
-def test_available_excludes_books_with_no_copy_left(client: TestClient):
-    borrowed_out = _create_book(client, 1)
-    in_stock = _create_book(client, 2)
-    borrower = _create_borrower(client)
-    client.post(f"/books/{borrowed_out['id']}/borrow", json={"borrower_id": borrower["id"]})
-
-    assert _ids(client, "/books/available") == [in_stock["id"]]
+    assert _ids(book_client.list_books()) == [borrowed_out["id"], in_stock["id"]]
 
 
-def test_available_includes_a_book_with_some_copies_still_free(client: TestClient):
-    book = _create_book(client, copies=2)
-    borrower = _create_borrower(client)
-    client.post(f"/books/{book['id']}/borrow", json={"borrower_id": borrower["id"]})
+def test_available_excludes_books_with_no_copy_left(book_client, make_book, make_borrower, lend):
+    borrowed_out, in_stock = make_book(), make_book()
+    lend(borrowed_out, make_borrower())
 
-    assert _ids(client, "/books/available") == [book["id"]]
-
-
-def test_returned_book_is_available_again(client: TestClient):
-    book = _create_book(client)
-    borrower = _create_borrower(client)
-    client.post(f"/books/{book['id']}/borrow", json={"borrower_id": borrower["id"]})
-    assert _ids(client, "/books/available") == []
-
-    client.post(f"/books/{book['id']}/return", json={"borrower_id": borrower["id"]})
-
-    assert _ids(client, "/books/available") == [book["id"]]
+    assert _ids(book_client.list_available_books()) == [in_stock["id"]]
 
 
-def test_available_is_empty_on_a_fresh_library(client: TestClient):
-    assert client.get("/books/available").json() == []
+def test_available_includes_a_book_with_some_copies_still_free(
+    book_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=2)
+    lend(book, make_borrower())
+
+    assert _ids(book_client.list_available_books()) == [book["id"]]
+
+
+def test_returned_book_is_available_again(book_client, make_book, make_borrower, lend, give_back):
+    book = make_book()
+    borrower = make_borrower()
+    lend(book, borrower)
+    assert _ids(book_client.list_available_books()) == []
+
+    give_back(book, borrower)
+
+    assert _ids(book_client.list_available_books()) == [book["id"]]
+
+
+def test_available_is_empty_on_a_fresh_library(book_client):
+    assert book_client.list_available_books().json() == []
 
 
 # ---------------------------------------------------------------------------
@@ -110,37 +91,38 @@ def test_available_is_empty_on_a_fresh_library(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("url", BOOK_LISTS)
-def test_limit_and_offset_select_a_page_in_id_order(client: TestClient, url: str):
-    created = [_create_book(client, n)["id"] for n in range(1, 6)]
+@pytest.mark.parametrize("list_method", BOOK_LISTS)
+def test_limit_and_offset_select_a_page_in_id_order(book_client, make_book, list_method):
+    created = [make_book()["id"] for _ in range(5)]
+    list_books = getattr(book_client, list_method)
 
-    assert _ids(client, f"{url}?limit=2") == created[:2]
-    assert _ids(client, f"{url}?limit=2&offset=2") == created[2:4]
-    assert _ids(client, f"{url}?limit=2&offset=4") == created[4:]
-
-
-@pytest.mark.parametrize("url", BOOK_LISTS)
-def test_offset_past_the_end_returns_an_empty_page(client: TestClient, url: str):
-    _create_book(client)
-
-    assert _ids(client, f"{url}?offset=10") == []
+    assert _ids(list_books(limit=2)) == created[:2]
+    assert _ids(list_books(limit=2, offset=2)) == created[2:4]
+    assert _ids(list_books(limit=2, offset=4)) == created[4:]
 
 
-def test_default_page_size_is_50(client: TestClient):
-    for n in range(1, 52):
-        _create_book(client, n)
+@pytest.mark.parametrize("list_method", BOOK_LISTS)
+def test_offset_past_the_end_returns_an_empty_page(book_client, make_book, list_method):
+    make_book()
 
-    assert len(_ids(client, "/books/")) == 50
-
-
-def test_limit_of_100_is_accepted(client: TestClient):
-    assert client.get("/books/?limit=100").status_code == 200
+    assert _ids(getattr(book_client, list_method)(offset=10)) == []
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "limit=abc", "offset=-1", "offset=x"])
-@pytest.mark.parametrize("url", BOOK_LISTS)
-def test_invalid_pagination_returns_422(client: TestClient, url: str, query: str):
-    assert client.get(f"{url}?{query}").status_code == 422
+def test_default_page_size_is_50(book_client, make_book):
+    for _ in range(51):
+        make_book()
+
+    assert len(_ids(book_client.list_books())) == 50
+
+
+def test_limit_of_100_is_accepted(book_client):
+    assert book_client.list_books(limit=100).status_code == 200
+
+
+@pytest.mark.parametrize("params", INVALID_PAGING)
+@pytest.mark.parametrize("list_method", BOOK_LISTS)
+def test_invalid_pagination_returns_422(book_client, list_method, params):
+    assert getattr(book_client, list_method)(**params).status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -148,32 +130,32 @@ def test_invalid_pagination_returns_422(client: TestClient, url: str, query: str
 # ---------------------------------------------------------------------------
 
 
-def test_borrowers_list_is_empty_on_a_fresh_library(client: TestClient):
-    assert client.get("/borrowers/").json() == []
+def test_borrowers_list_is_empty_on_a_fresh_library(borrower_client):
+    assert borrower_client.list_borrowers().json() == []
 
 
-def test_borrowers_list_returns_everyone_in_id_order(client: TestClient):
-    created = [_create_borrower(client, n)["id"] for n in range(1, 4)]
+def test_borrowers_list_returns_everyone_in_id_order(borrower_client, make_borrower):
+    created = [make_borrower()["id"] for _ in range(3)]
 
-    assert _ids(client, "/borrowers/") == created
-
-
-def test_borrowers_limit_and_offset_select_a_page(client: TestClient):
-    created = [_create_borrower(client, n)["id"] for n in range(1, 6)]
-
-    assert _ids(client, "/borrowers/?limit=2&offset=2") == created[2:4]
+    assert _ids(borrower_client.list_borrowers()) == created
 
 
-def test_borrowers_default_page_size_is_50(client: TestClient):
-    for n in range(1, 52):
-        _create_borrower(client, n)
+def test_borrowers_limit_and_offset_select_a_page(borrower_client, make_borrower):
+    created = [make_borrower()["id"] for _ in range(5)]
 
-    assert len(_ids(client, "/borrowers/")) == 50
+    assert _ids(borrower_client.list_borrowers(limit=2, offset=2)) == created[2:4]
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "limit=abc", "offset=-1", "offset=x"])
-def test_borrowers_invalid_pagination_returns_422(client: TestClient, query: str):
-    assert client.get(f"/borrowers/?{query}").status_code == 422
+def test_borrowers_default_page_size_is_50(borrower_client, make_borrower):
+    for _ in range(51):
+        make_borrower()
+
+    assert len(_ids(borrower_client.list_borrowers())) == 50
+
+
+@pytest.mark.parametrize("params", INVALID_PAGING)
+def test_borrowers_invalid_pagination_returns_422(borrower_client, params):
+    assert borrower_client.list_borrowers(**params).status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -181,21 +163,21 @@ def test_borrowers_invalid_pagination_returns_422(client: TestClient, query: str
 # ---------------------------------------------------------------------------
 
 
-def test_loan_history_is_empty_for_a_borrower_who_never_borrowed(client: TestClient):
-    borrower = _create_borrower(client)
+def test_loan_history_is_empty_for_a_borrower_who_never_borrowed(borrower_client, make_borrower):
+    borrower = make_borrower()
 
-    assert _loans(client, borrower["id"]) == []
-
-
-def test_loan_history_of_an_unknown_borrower_returns_404(client: TestClient):
-    assert client.get("/borrowers/9999/loans").status_code == 404
+    assert _loans(borrower_client, borrower["id"]) == []
 
 
-def test_active_loan_has_no_return_time(client: TestClient):
-    book, borrower = _create_book(client), _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
+def test_loan_history_of_an_unknown_borrower_returns_404(borrower_client):
+    assert borrower_client.list_loans(9999).status_code == 404
 
-    [loan] = _loans(client, borrower["id"])
+
+def test_active_loan_has_no_return_time(borrower_client, make_book, make_borrower, lend):
+    book, borrower = make_book(), make_borrower()
+    lend(book, borrower)
+
+    [loan] = _loans(borrower_client, borrower["id"])
 
     assert set(loan) == {"id", "book_id", "borrower_id", "borrowed_at", "returned_at"}
     assert (loan["book_id"], loan["borrower_id"]) == (book["id"], borrower["id"])
@@ -203,49 +185,57 @@ def test_active_loan_has_no_return_time(client: TestClient):
     assert loan["returned_at"] is None
 
 
-def test_returned_loan_stays_in_the_history_with_its_return_time(client: TestClient):
-    book, borrower = _create_book(client), _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
-    _return(client, book["id"], borrower["id"])
+def test_returned_loan_stays_in_the_history_with_its_return_time(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    book, borrower = make_book(), make_borrower()
+    lend(book, borrower)
+    give_back(book, borrower)
 
-    [loan] = _loans(client, borrower["id"])
+    [loan] = _loans(borrower_client, borrower["id"])
 
     assert loan["returned_at"] is not None
-    assert client.get(f"/borrowers/{borrower['id']}/books").json() == []  # no longer "borrowed"
+    assert borrower_client.list_borrowed_books(borrower["id"]).json() == []  # no longer "borrowed"
 
 
-def test_loan_history_is_newest_first_and_keeps_repeat_loans_of_one_book(client: TestClient):
-    first, second = _create_book(client, 1), _create_book(client, 2)
-    borrower = _create_borrower(client)
-    _borrow(client, first["id"], borrower["id"])
-    _return(client, first["id"], borrower["id"])
-    _borrow(client, second["id"], borrower["id"])
-    _borrow(client, first["id"], borrower["id"])  # the same title again, after returning it
+def test_loan_history_is_newest_first_and_keeps_repeat_loans_of_one_book(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    first, second = make_book(), make_book()
+    borrower = make_borrower()
+    lend(first, borrower)
+    give_back(first, borrower)
+    lend(second, borrower)
+    lend(first, borrower)  # the same title again, after returning it
 
-    loans = _loans(client, borrower["id"])
+    loans = _loans(borrower_client, borrower["id"])
 
     assert [loan["book_id"] for loan in loans] == [first["id"], second["id"], first["id"]]
     assert [loan["returned_at"] is None for loan in loans] == [True, True, False]
     assert [loan["id"] for loan in loans] == sorted((loan["id"] for loan in loans), reverse=True)
 
 
-def test_loan_history_lists_only_that_borrowers_loans(client: TestClient):
-    book = _create_book(client, copies=2)
-    mine, other = _create_borrower(client, 1), _create_borrower(client, 2)
-    _borrow(client, book["id"], mine["id"])
-    _borrow(client, book["id"], other["id"])
+def test_loan_history_lists_only_that_borrowers_loans(
+    borrower_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=2)
+    mine, other = make_borrower(), make_borrower()
+    lend(book, mine)
+    lend(book, other)
 
-    loans = _loans(client, mine["id"])
+    loans = _loans(borrower_client, mine["id"])
 
     assert [loan["borrower_id"] for loan in loans] == [mine["id"]]
 
 
-def test_loan_timestamps_are_utc_and_ordered(client: TestClient):
-    book, borrower = _create_book(client), _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
-    _return(client, book["id"], borrower["id"])
+def test_loan_timestamps_are_utc_and_ordered(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    book, borrower = make_book(), make_borrower()
+    lend(book, borrower)
+    give_back(book, borrower)
 
-    [loan] = _loans(client, borrower["id"])
+    [loan] = _loans(borrower_client, borrower["id"])
     borrowed_at = datetime.fromisoformat(loan["borrowed_at"])
     returned_at = datetime.fromisoformat(loan["returned_at"])
 
@@ -254,44 +244,51 @@ def test_loan_timestamps_are_utc_and_ordered(client: TestClient):
     assert borrowed_at <= returned_at <= datetime.now(UTC)
 
 
-def test_deleting_a_book_removes_its_loans_from_the_history(client: TestClient):
-    book, kept = _create_book(client, 1), _create_book(client, 2)
-    borrower = _create_borrower(client)
+def test_deleting_a_book_removes_its_loans_from_the_history(
+    book_client, borrower_client, make_book, make_borrower, lend, give_back
+):
+    book, kept = make_book(), make_book()
+    borrower = make_borrower()
     for item in (book, kept):
-        _borrow(client, item["id"], borrower["id"])
-        _return(client, item["id"], borrower["id"])
+        lend(item, borrower)
+        give_back(item, borrower)
 
-    assert client.delete(f"/books/{book['id']}").status_code == 204
+    assert book_client.delete_book(book["id"]).status_code == 204
 
-    assert [loan["book_id"] for loan in _loans(client, borrower["id"])] == [kept["id"]]
+    assert [loan["book_id"] for loan in _loans(borrower_client, borrower["id"])] == [kept["id"]]
 
 
-def test_loan_history_limit_and_offset_page_through_newest_first(client: TestClient):
-    borrower = _create_borrower(client)
-    book = _create_book(client)
+def test_loan_history_limit_and_offset_page_through_newest_first(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    borrower = make_borrower()
+    book = make_book()
     for _ in range(5):
-        _borrow(client, book["id"], borrower["id"])
-        _return(client, book["id"], borrower["id"])
-    newest_first = [loan["id"] for loan in _loans(client, borrower["id"])]
+        lend(book, borrower)
+        give_back(book, borrower)
+    newest_first = [loan["id"] for loan in _loans(borrower_client, borrower["id"])]
 
-    assert [loan["id"] for loan in _loans(client, borrower["id"], "?limit=2")] == newest_first[:2]
-    page = _loans(client, borrower["id"], "?limit=2&offset=2")
+    first_page = _loans(borrower_client, borrower["id"], limit=2)
+    assert [loan["id"] for loan in first_page] == newest_first[:2]
+    page = _loans(borrower_client, borrower["id"], limit=2, offset=2)
     assert [loan["id"] for loan in page] == newest_first[2:4]
-    assert _loans(client, borrower["id"], "?offset=10") == []
+    assert _loans(borrower_client, borrower["id"], offset=10) == []
 
 
-def test_loan_history_default_page_size_is_50(client: TestClient):
-    borrower = _create_borrower(client)
-    book = _create_book(client)
+def test_loan_history_default_page_size_is_50(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    borrower = make_borrower()
+    book = make_book()
     for _ in range(51):
-        _borrow(client, book["id"], borrower["id"])
-        _return(client, book["id"], borrower["id"])
+        lend(book, borrower)
+        give_back(book, borrower)
 
-    assert len(_loans(client, borrower["id"])) == 50
+    assert len(_loans(borrower_client, borrower["id"])) == 50
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "limit=abc", "offset=-1", "offset=x"])
-def test_loan_history_invalid_pagination_returns_422(client: TestClient, query: str):
-    borrower = _create_borrower(client)
+@pytest.mark.parametrize("params", INVALID_PAGING)
+def test_loan_history_invalid_pagination_returns_422(borrower_client, make_borrower, params):
+    borrower = make_borrower()
 
-    assert client.get(f"/borrowers/{borrower['id']}/loans?{query}").status_code == 422
+    assert borrower_client.list_loans(borrower["id"], **params).status_code == 422
