@@ -20,33 +20,19 @@ from tests.support.builders import book_payload, borrower_payload
 # ---------------------------------------------------------------------------
 
 
-def test_book_title_empty_string_returns_422(book_client):
-    assert book_client.create_book(book_payload(title="")).status_code == 422
+@pytest.mark.parametrize("field", ["title", "author"])
+def test_book_text_field_empty_string_returns_422(book_client, field: str):
+    assert book_client.create_book(book_payload(**{field: ""})).status_code == 422
 
 
-def test_book_title_at_max_length_returns_201(book_client):
-    assert book_client.create_book(book_payload(title="A" * 255)).status_code == 201
+@pytest.mark.parametrize("field", ["title", "author"])
+def test_book_text_field_at_max_length_returns_201(book_client, field: str):
+    assert book_client.create_book(book_payload(**{field: "A" * 255})).status_code == 201
 
 
-def test_book_title_exceeds_max_length_returns_422(book_client):
-    assert book_client.create_book(book_payload(title="A" * 256)).status_code == 422
-
-
-# ---------------------------------------------------------------------------
-# BookCreate – author boundaries
-# ---------------------------------------------------------------------------
-
-
-def test_book_author_empty_string_returns_422(book_client):
-    assert book_client.create_book(book_payload(author="")).status_code == 422
-
-
-def test_book_author_at_max_length_returns_201(book_client):
-    assert book_client.create_book(book_payload(author="B" * 255)).status_code == 201
-
-
-def test_book_author_exceeds_max_length_returns_422(book_client):
-    assert book_client.create_book(book_payload(author="B" * 256)).status_code == 422
+@pytest.mark.parametrize("field", ["title", "author"])
+def test_book_text_field_exceeds_max_length_returns_422(book_client, field: str):
+    assert book_client.create_book(book_payload(**{field: "A" * 256})).status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -142,16 +128,18 @@ def test_return_borrower_id_not_positive_returns_422(book_client, make_book, bor
 # ---------------------------------------------------------------------------
 
 
-def test_borrower_name_empty_string_returns_422(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(name="")).status_code == 422
+@pytest.mark.parametrize(
+    ("name", "expected_status"),
+    [
+        pytest.param("", 422, id="empty"),
+        pytest.param("C" * 255, 201, id="at-max-length"),
+        pytest.param("C" * 256, 422, id="exceeds-max-length"),
+    ],
+)
+def test_borrower_name_length_boundaries(borrower_client, name: str, expected_status: int):
+    response = borrower_client.create_borrower(borrower_payload(name=name))
 
-
-def test_borrower_name_at_max_length_returns_201(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(name="C" * 255)).status_code == 201
-
-
-def test_borrower_name_exceeds_max_length_returns_422(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(name="C" * 256)).status_code == 422
+    assert response.status_code == expected_status
 
 
 # ---------------------------------------------------------------------------
@@ -159,16 +147,16 @@ def test_borrower_name_exceeds_max_length_returns_422(borrower_client):
 # ---------------------------------------------------------------------------
 
 
-def test_borrower_email_no_at_sign_returns_422(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(email="notanemail")).status_code == 422
-
-
-def test_borrower_email_missing_domain_returns_422(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(email="bob@")).status_code == 422
-
-
-def test_borrower_email_whitespace_only_returns_422(borrower_client):
-    assert borrower_client.create_borrower(borrower_payload(email="   ")).status_code == 422
+@pytest.mark.parametrize(
+    "email",
+    [
+        pytest.param("notanemail", id="no-at-sign"),
+        pytest.param("bob@", id="missing-domain"),
+        pytest.param("   ", id="whitespace-only"),
+    ],
+)
+def test_borrower_invalid_email_returns_422(borrower_client, email: str):
+    assert borrower_client.create_borrower(borrower_payload(email=email)).status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -279,33 +267,18 @@ def test_wrong_content_type_returns_422(client):
     assert response.status_code == 422
 
 
-def test_malformed_json_unclosed_brace_returns_422(client):
-    """JSON with an unclosed brace cannot be parsed and returns 422."""
-    response = client.post(
-        "/books/",
-        content='{"title":"X","author":"Y"',
-        headers={"Content-Type": "application/json"},
-    )
-    assert response.status_code == 422
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param('{"title":"X","author":"Y"', id="unclosed-brace"),
+        pytest.param("not json at all", id="plain-text"),
+        pytest.param("", id="empty-body"),
+    ],
+)
+def test_unparseable_json_body_returns_422(client, body: str):
+    """A body that is not valid JSON, or is empty, returns 422."""
+    response = client.post("/books/", content=body, headers={"Content-Type": "application/json"})
 
-
-def test_malformed_json_plain_text_returns_422(client):
-    """Plain text sent as application/json returns 422."""
-    response = client.post(
-        "/books/",
-        content="not json at all",
-        headers={"Content-Type": "application/json"},
-    )
-    assert response.status_code == 422
-
-
-def test_empty_body_returns_422(client):
-    """An empty request body returns 422 — required fields are missing."""
-    response = client.post(
-        "/books/",
-        content="",
-        headers={"Content-Type": "application/json"},
-    )
     assert response.status_code == 422
 
 

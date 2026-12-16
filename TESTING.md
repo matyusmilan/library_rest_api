@@ -438,12 +438,9 @@ independently of any framework or DB internals.
 
 | Test | Field | Input | Expected |
 |---|---|---|---|
-| `test_book_title_empty_string_returns_422` | `title` | `""` | 422 |
-| `test_book_title_at_max_length_returns_201` | `title` | 255 chars | 201 |
-| `test_book_title_exceeds_max_length_returns_422` | `title` | 256 chars | 422 |
-| `test_book_author_empty_string_returns_422` | `author` | `""` | 422 |
-| `test_book_author_at_max_length_returns_201` | `author` | 255 chars | 201 |
-| `test_book_author_exceeds_max_length_returns_422` | `author` | 256 chars | 422 |
+| `test_book_text_field_empty_string_returns_422` (`title`, `author`) | `title` or `author` | `""` | 422 |
+| `test_book_text_field_at_max_length_returns_201` (`title`, `author`) | `title` or `author` | 255 chars | 201 |
+| `test_book_text_field_exceeds_max_length_returns_422` (`title`, `author`) | `title` or `author` | 256 chars | 422 |
 | `test_book_total_copies_within_range_returns_201` | `total_copies` | `1`, `5`, `1000` | 201, value echoed back |
 | `test_book_total_copies_out_of_range_or_invalid_returns_422` | `total_copies` | `0`, `-1`, `1001`, `2.5`, `"three"`, `null` | 422 |
 
@@ -451,12 +448,8 @@ independently of any framework or DB internals.
 
 | Test | Field | Input | Expected |
 |---|---|---|---|
-| `test_borrower_name_empty_string_returns_422` | `name` | `""` | 422 |
-| `test_borrower_name_at_max_length_returns_201` | `name` | 255 chars | 201 |
-| `test_borrower_name_exceeds_max_length_returns_422` | `name` | 256 chars | 422 |
-| `test_borrower_email_no_at_sign_returns_422` | `email` | `"notanemail"` | 422 |
-| `test_borrower_email_missing_domain_returns_422` | `email` | `"bob@"` | 422 |
-| `test_borrower_email_whitespace_only_returns_422` | `email` | `"   "` | 422 |
+| `test_borrower_name_length_boundaries` (3 cases) | `name` | `""`, 255 chars, 256 chars | 422, 201, 422 |
+| `test_borrower_invalid_email_returns_422` (3 cases) | `email` | `"notanemail"`, `"bob@"`, `"   "` | 422 |
 
 ### Input Boundaries — `borrower_id` constraint (`gt=0`, borrow and return)
 
@@ -498,9 +491,7 @@ database. Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
 |---|---|---|---|
 | `test_missing_content_type_returns_422` | No `Content-Type` header | 422 | FastAPI cannot parse the body |
 | `test_wrong_content_type_returns_422` | `Content-Type: text/plain` | 422 | FastAPI expects `application/json` |
-| `test_malformed_json_unclosed_brace_returns_422` | `{"title":"X"` | 422 | JSON parse error |
-| `test_malformed_json_plain_text_returns_422` | `"not json at all"` | 422 | JSON parse error |
-| `test_empty_body_returns_422` | `""` | 422 | Required fields missing |
+| `test_unparseable_json_body_returns_422` (3 cases) | `{"title":"X"`, `"not json at all"`, `""` | 422 | JSON parse error, or required fields missing |
 | `test_duplicate_json_key_last_value_wins` | `{"title":"first","title":"last",…}` | 201, `title == "last"` | RFC 8259 undefined behaviour — Python keeps the last value; documented as an explicit contract |
 
 ---
