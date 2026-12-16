@@ -10,8 +10,9 @@ would involve. Nothing here is started.
 | 2 | [Due dates and late returns](#2-due-dates-and-late-returns) | Medium | No (new fields) | Yes |
 | 3 | [API versioning](#3-api-versioning) | Small | Yes (every URL) | No |
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
+| 5 | [End-to-end tests against a real server](#5-end-to-end-tests-against-a-real-server) | Medium | No | No (small app changes first) |
 
-**Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
+**Suggested order: 1, 2, 3, 4.** Item 5 is independent and can be done at any time. Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
 authentication changes the borrow and return request bodies, and that change belongs in a new
 version.
@@ -70,9 +71,10 @@ built from the route names, so they pick up the prefix by themselves.
 
 **Costs**
 - Every URL changes, so the README examples change too.
-- Most integration tests call paths such as `/books/`. A client with a base URL may avoid editing
-  all of them, but assertions on `instance` and `Location` will change. Try this before
-  committing to the approach.
+- The integration tests reach the API through the clients in `tests/support/clients.py`, so the
+  prefix changes there and in the request lines pinned by `tests/unit/test_support.py`. What
+  still needs hand editing is small: the wire-level tests that send raw paths, and the
+  assertions on `instance` and `Location`.
 - Decide whether the unversioned URLs keep working for a while, with a deprecation notice.
 
 ## 4. Authentication and authorisation
@@ -92,6 +94,39 @@ built from the route names, so they pick up the prefix by themselves.
 a check that a member cannot read or change another member's loans. Keep the Bandit job.
 
 **Decide:** where users and passwords live, and whether sign-up is open or librarian-only.
+
+## 5. End-to-end tests against a real server
+
+**Today:** every integration test runs the application in-process through `TestClient`. There is
+no network, no `uvicorn`, and the real entry point (`asgi.py`) with its default configuration
+is never started by a test.
+
+**What in-process tests cannot show.** Found by starting a real `uvicorn` by hand:
+- `GET /books` without the trailing slash answers `307` to `/books/`. `TestClient` follows the
+  redirect silently, so no test sees it, and the trailing slash is not a documented rule.
+- The database path is relative to the server's working directory (`sqlite:///./library.db`),
+  and there is no environment configuration, so a separate test database is not possible without
+  a trick.
+- `create_app(db_engine=...)` creates the tables on the engine it is given, but requests still
+  use the module-level engine unless `get_db` is overridden. The test fixtures always override
+  it, which hides this.
+- After `SIGTERM` the server shuts down cleanly (and exits with `-15`), but a borrow made just
+  before it printed neither its span nor its metric, so the telemetry buffer seems not to be
+  flushed on shutdown. This was seen in one run; an end-to-end test should confirm it.
+- There is no health endpoint.
+
+**Approach:** a thin `tests/e2e/` suite that starts `uvicorn` as a subprocess on a free port with
+a temporary database, waits for readiness by polling, and talks to it with an `httpx2.Client`
+that has a `base_url`. The same `BookClient` and `BorrowerClient` as the other tests work
+unchanged. About a dozen tests: startup, configuration, a full journey, data surviving a restart,
+the `307` and `405` responses on the wire, shutdown and telemetry. No `import app` in that
+folder, so it stays black box. Run it as its own CI job.
+
+**Needs small changes in the application first:** a database URL from the environment, `get_db`
+taking its engine from the app, health endpoints, and flushing telemetry on shutdown.
+
+**Decide:** one health endpoint, or a liveness and a readiness one (readiness checks the
+database); and whether the `307` stays as a documented rule or both URL forms are accepted.
 
 ## Other known gaps
 

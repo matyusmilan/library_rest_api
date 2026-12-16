@@ -1,10 +1,68 @@
 # Test Suite Documentation
 
-This document describes all 267 test cases organised by type and area.
+This document describes all 294 test cases organised by type and area.
 Run the full suite with:
 
 ```bash
 uv run pytest -v
+```
+
+---
+
+## Test infrastructure
+
+The integration tests do not call `client.post("/books/", ...)` themselves. They go through a
+small layer in `tests/support/`, so a test reads as the behaviour it checks and the URLs live in
+one file. Nothing in `tests/support/` imports from `app`, so the same layer can later drive a
+real server over HTTP.
+
+| Piece | What it is for |
+|---|---|
+| `BookClient`, `BorrowerClient` (`clients.py`) | One class per resource, one method per endpoint (`create_book`, `borrow_book`, `list_loans`…). Each returns the **raw response**, so a test about a `409` can still look at the status and the body. |
+| `book_payload()`, `borrower_payload()` (`builders.py`) | A valid request body with a **unique ISBN and e-mail** from a counter, and any field overridable: `book_payload(total_copies=3)`. Tests never number their own data. |
+| `assert_problem(response, 404, "book-not-found")` (`problems.py`) | Checks the status, the `application/problem+json` content type and the `type`, and returns the body. |
+| `book_client`, `borrower_client` (fixtures) | The clients, wired to the test application. |
+| `make_book`, `make_borrower` (fixtures) | **Arrange** steps: create a record and assert it worked. |
+| `lend`, `give_back` (fixtures) | **Arrange** steps: borrow or return a copy and assert it worked. |
+
+Three rules keep the tests honest:
+1. **Arrange with fixtures, act with the clients.** The behaviour under test is called through a
+   client method, and the *test* asserts on the response. Only the arrange fixtures assert, and
+   only that the setup worked, so a broken setup fails loudly instead of confusing the test.
+2. **Wire-level tests use the raw client.** Malformed JSON, a missing `Content-Type` or an
+   unknown route need requests the clients cannot send, so those tests call the raw `client`
+   (reachable as `book_client.http`) on purpose.
+3. **The support layer is tested too** (`tests/unit/test_support.py`): every client method is
+   checked against the request it must send, so a typo in a URL fails one clear test instead of
+   dozens of confusing ones.
+
+### Checking that a test refactoring did not weaken the tests
+
+`scripts/mutation_check.sh` breaks the application on purpose, nine small ways, one at a time,
+and runs the whole suite against each. A mutant that **no** test catches is reported as
+`SURVIVED`, a gap in the tests. The failing test names of every mutant are saved, so two runs
+can be compared.
+
+| Mutant | What is broken |
+|---|---|
+| `M1_no_stock_check` | The stock check is removed from borrowing |
+| `M2_double_return` | A loan can be closed twice |
+| `M3_page_off_by_one` | A page returns one item too many |
+| `M4_conflict_as_400` | `409` answers become `400` |
+| `M5_delete_active` | Deleting a book removes active loans instead of returned ones |
+| `M6_any_isbn` | The ISBN validator accepts anything |
+| `M7_own_isbn_conflict` | A book conflicts with its own ISBN on update |
+| `M8_naive_timestamps` | Timestamps lose their UTC offset |
+| `M9_history_oldest` | The loan history lists the oldest loan first |
+
+The integration tests were moved onto the API clients one file at a time. Before and after, all
+nine mutants were caught, by **the same tests** for eight of them. The ninth
+(`M4_conflict_as_400`) is caught by one more test than before, because
+`test_conflicts_of_one_status_have_distinct_types` now also checks the status. All 267 earlier
+tests kept their names, and 27 tests of the support layer were added.
+
+```bash
+scripts/mutation_check.sh          # about 3 minutes; needs a clean app/ directory
 ```
 
 ---
@@ -109,6 +167,22 @@ Integration tests override `get_db`, so these are the only tests that run the re
 |---|---|
 | `test_get_db_yields_session_and_closes_it` | Yields a session and closes it when the request finishes |
 | `test_get_db_closes_session_when_request_fails` | Closes the session even when the request raises |
+
+### Test infrastructure (`tests/unit/test_support.py`)
+
+| Test | What it verifies |
+|---|---|
+| `test_isbn13_matches_a_known_real_isbn` | The generator reproduces the real ISBN-13 of Clean Code, so the check digit is right |
+| `test_generated_isbns_are_well_formed_and_unique` | 1000 ISBNs: 13 digits, `978` prefix, no duplicate |
+| `test_generated_emails_are_unique` | 1000 e-mails, no duplicate |
+| `test_book_payload_has_no_copy_count_so_the_api_default_applies` | `total_copies` is left out unless asked for |
+| `test_payload_overrides_win_and_unrelated_fields_stay` | An override replaces its field and nothing else |
+| `test_every_payload_gets_a_fresh_isbn_and_email` | Two payloads never share an ISBN or an e-mail |
+| `test_client_method_sends_the_documented_request` (15 cases) | Every client method sends the right verb, path, query string and JSON body. Collection URLs end with a slash, because without it the server answers `307` |
+| `test_the_wrapped_http_client_stays_reachable_for_wire_level_tests` | `.http` is the client that was passed in |
+| `test_assert_problem_returns_the_body_when_everything_matches` | Returns the parsed body |
+| `test_assert_problem_accepts_a_missing_type_check` | The `type` check is optional |
+| `test_assert_problem_fails_on_a_mismatch` (3 cases) | A wrong status, a wrong content type and a wrong `type` each fail |
 
 ---
 
@@ -353,13 +427,14 @@ Hyphens and spaces are stripped before matching.
 
 ### SQL Injection Resistance
 
-Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
+Every payload creates its own record (unique ISBN or e-mail), so each one really reaches the
+database. Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
 `' UNION SELECT * FROM borrowers --`, `' OR 1=1--`, `\'; DROP TABLE books;--`
 
 | Test | Target field | What it verifies |
 |---|---|---|
 | `test_sql_injection_in_book_title_does_not_crash` | `title` | None of the payloads cause a 500 |
-| `test_sql_injection_in_book_title_does_not_leak_data` | `title` | Tautology payload does not return extra rows — stored as a literal string |
+| `test_sql_injection_in_book_title_does_not_leak_data` | `title` | Each payload is stored and read back as a literal string, the seeded book is untouched, and the list holds exactly the seeded and the injected books |
 | `test_sql_injection_in_book_author_does_not_crash` | `author` | None of the payloads cause a 500 |
 | `test_sql_injection_in_borrower_name_does_not_crash` | `name` | None of the payloads cause a 500 |
 | `test_sql_injection_in_borrower_email_does_not_crash` | `email` | `EmailStr` rejects the payloads with 422, never 500 |

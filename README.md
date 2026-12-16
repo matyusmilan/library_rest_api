@@ -234,7 +234,10 @@ library/
 │       └── loan_service.py      # Borrow, return, a borrower's books + OTel instrumentation
 ├── tests/
 │   ├── unit/                # Service-layer tests with mocked DB
-│   └── integration/         # End-to-end HTTP tests with in-memory SQLite
+│   ├── integration/         # HTTP tests with in-memory SQLite, written against the API clients
+│   └── support/             # API clients, payload builders and problem assertions for the tests
+├── scripts/
+│   └── mutation_check.sh    # Breaks the app on purpose to prove the tests notice
 ├── .github/workflows/
 │   ├── ci.yml               # Run tests on every push/PR
 │   └── lint.yml             # Ruff lint, format check, and Bandit security scan
