@@ -29,16 +29,6 @@ real database or network is involved. They are fast and deterministic.
 | `test_create_book_success` | Adds a book and calls `add`, `commit`, `refresh` |
 | `test_create_book_makes_all_copies_available` | A new book starts with `available_copies == total_copies` |
 | `test_create_book_duplicate_isbn_raises_conflict` | Raises `DuplicateIsbnError` if the ISBN already exists |
-| `test_borrow_book_success_opens_loan_and_commits` | Inserts a `Loan` for the book and borrower, commits once, increments the OTel counter |
-| `test_borrow_book_not_found_raises_not_found` | Raises `BookNotFoundError`; nothing is written |
-| `test_borrow_book_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError`; nothing is written |
-| `test_borrow_book_borrower_already_holds_copy_raises_conflict` | Raises `AlreadyBorrowedByBorrowerError` on a duplicate active loan, rolls back, takes no copy |
-| `test_borrow_book_no_copies_left_raises_conflict_and_rolls_back` | Raises `NoCopiesAvailableError`, rolls back the loan insert, does not commit or count |
-| `test_return_book_success_closes_loan_and_restores_copy` | Closes the loan and increments the available copies in one commit |
-| `test_return_book_without_active_loan_raises_not_found` | Raises `LoanNotFoundError`; the copies are not incremented |
-| `test_return_book_book_not_found_raises_not_found` | Raises `BookNotFoundError` |
-| `test_return_book_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` |
-| `test_borrow_book_deleted_while_borrowing_raises_not_found` | The loan insert hits the foreign key because the book or borrower was just deleted: reports `BookNotFoundError` or `BorrowerNotFoundError`, not a false "already borrowed" conflict |
 | `test_update_book_changes_only_the_sent_fields` | Unsent fields stay; the stock is not touched |
 | `test_update_book_isbn_owned_by_another_book_raises_conflict` | Raises `DuplicateIsbnError`, no commit |
 | `test_update_book_free_isbn_is_applied` | An unused ISBN is written |
@@ -58,9 +48,6 @@ real database or network is involved. They are fast and deterministic.
 | `test_list_borrowers_returns_the_requested_page` | Orders by ID and applies the given `limit` and `offset` |
 | `test_get_borrower_success` | Returns the correct borrower by ID |
 | `test_get_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` when the borrower ID does not exist |
-| `test_get_borrowed_books_returns_books_from_active_loans` | Returns the books of the borrower's active loans |
-| `test_get_borrowed_books_empty` | Returns an empty list when the borrower has no active loans |
-| `test_get_borrowed_books_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` when the borrower ID does not exist |
 | `test_update_borrower_changes_only_the_sent_fields` | Unsent fields stay |
 | `test_update_borrower_email_owned_by_another_raises_conflict` | Raises `DuplicateEmailError`, no commit |
 | `test_update_borrower_free_email_is_applied` | An unused email is written |
@@ -77,6 +64,27 @@ real database or network is involved. They are fast and deterministic.
 | `test_book_update_rejects_an_empty_body` / `test_borrower_update_rejects_an_empty_body` | `{}` is rejected: at least one field is required |
 | `test_book_update_rejects_a_null_field` / `test_borrower_update_rejects_a_null_field` | A sent `null` is rejected for every field (it would be ambiguous) |
 | `test_book_update_applies_the_same_field_rules_as_create` / `test_borrower_update_applies_the_same_field_rules_as_create` | Invalid ISBN, name or email, and out-of-range `total_copies` are rejected as on create |
+
+### Loan Service (`tests/unit/test_loan_service.py`)
+
+The borrow and return rules. Atomicity under concurrent requests is covered by the
+concurrency tests, not here.
+
+| Test | What it verifies |
+|---|---|
+| `test_borrow_book_success_opens_loan_and_commits` | Inserts a `Loan` for the book and borrower, commits once, increments the OTel counter |
+| `test_borrow_book_not_found_raises_not_found` | Raises `BookNotFoundError`; nothing is written |
+| `test_borrow_book_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError`; nothing is written |
+| `test_borrow_book_borrower_already_holds_copy_raises_conflict` | Raises `AlreadyBorrowedByBorrowerError` on a duplicate active loan, rolls back, takes no copy |
+| `test_borrow_book_no_copies_left_raises_conflict_and_rolls_back` | Raises `NoCopiesAvailableError`, rolls back the loan insert, does not commit or count |
+| `test_return_book_success_closes_loan_and_restores_copy` | Closes the loan and increments the available copies in one commit |
+| `test_return_book_without_active_loan_raises_not_found` | Raises `LoanNotFoundError`; the copies are not incremented |
+| `test_return_book_book_not_found_raises_not_found` | Raises `BookNotFoundError` |
+| `test_return_book_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` |
+| `test_borrow_book_deleted_while_borrowing_raises_not_found` | The loan insert hits the foreign key because the book or borrower was just deleted: reports `BookNotFoundError` or `BorrowerNotFoundError`, not a false "already borrowed" conflict |
+| `test_get_borrowed_books_returns_books_from_active_loans` | Returns the books of the borrower's active loans |
+| `test_get_borrowed_books_empty` | Returns an empty list when the borrower has no active loans |
+| `test_get_borrowed_books_borrower_not_found_raises_not_found` | Raises `BorrowerNotFoundError` when the borrower ID does not exist |
 
 ### Database Dependency (`tests/unit/test_database.py`)
 
@@ -348,5 +356,5 @@ uv run pytest --cov=app --cov-report=term-missing
 ```
 
 Business logic (services, routers, schemas, exceptions) is at 100%. The remaining gap is
-`configure_otel()` in `app/main.py`: tests deliberately run without telemetry, because the
+`configure_otel()` in `app/telemetry.py`: tests deliberately run without telemetry, because the
 console exporters start background threads that outlive the test session.

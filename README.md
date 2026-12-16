@@ -175,7 +175,8 @@ uv run ruff format .
 ```
 library/
 ├── app/
-│   ├── main.py              # FastAPI app entry point, OTel setup
+│   ├── main.py              # FastAPI app factory (create_app)
+│   ├── telemetry.py         # OpenTelemetry setup (console exporters)
 │   ├── database.py          # SQLAlchemy engine and session
 │   ├── exceptions.py        # Domain exceptions raised by the services
 │   ├── error_handlers.py    # Maps domain exceptions to HTTP 404/409 responses
@@ -190,8 +191,9 @@ library/
 │   │   ├── books.py         # /books endpoints
 │   │   └── borrowers.py     # /borrowers endpoints
 │   └── services/
-│       ├── book_service.py  # Book business logic + OTel instrumentation
-│       └── borrower_service.py
+│       ├── book_service.py      # Catalogue: books, ISBN uniqueness, stock size
+│       ├── borrower_service.py  # Catalogue: borrowers, email uniqueness
+│       └── loan_service.py      # Borrow, return, a borrower's books + OTel instrumentation
 ├── tests/
 │   ├── unit/                # Service-layer tests with mocked DB
 │   └── integration/         # End-to-end HTTP tests with in-memory SQLite
@@ -204,7 +206,7 @@ library/
 
 ## OpenTelemetry
 
-The application uses console exporters by default (output visible in the terminal). In production, replace `ConsoleSpanExporter` and `ConsoleMetricExporter` in `app/main.py` with an OTLP exporter pointing at your collector.
+The application uses console exporters by default (output visible in the terminal). In production, replace `ConsoleSpanExporter` and `ConsoleMetricExporter` in `app/telemetry.py` with an OTLP exporter pointing at your collector.
 
 **Instrumentation choices:**
 
