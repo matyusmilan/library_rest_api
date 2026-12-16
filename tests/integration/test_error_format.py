@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_db
 from app.error_handlers import register_error_handlers
-from tests.support.builders import book_payload
+from tests.support.builders import book_payload, borrower_payload
 from tests.support.problems import PROBLEM_JSON, TYPE_PREFIX, assert_problem
 
 # ---------------------------------------------------------------------------
@@ -59,6 +59,96 @@ def test_conflicts_of_one_status_have_distinct_types(book_client, make_book, mak
     )
 
     assert no_copies["title"] == "No copies available"
+
+
+# ---------------------------------------------------------------------------
+# Details: every domain error names the records it is about
+# ---------------------------------------------------------------------------
+
+
+def test_borrower_not_found_detail_names_the_borrower(borrower_client):
+    body = assert_problem(borrower_client.get_borrower(9999), 404, "borrower-not-found")
+
+    assert body["detail"] == "Borrower with id 9999 not found."
+
+
+def test_loan_not_found_detail_names_the_book_and_the_borrower(
+    book_client, make_book, make_borrower
+):
+    book, borrower = make_book(), make_borrower()
+
+    response = book_client.return_book(book["id"], borrower["id"])
+
+    body = assert_problem(response, 404, "loan-not-found")
+    assert body["detail"] == f"Borrower {borrower['id']} has no active loan for book {book['id']}."
+
+
+def test_duplicate_email_detail_names_the_email(borrower_client, make_borrower):
+    borrower = make_borrower()
+
+    response = borrower_client.create_borrower(borrower_payload(email=borrower["email"]))
+
+    body = assert_problem(response, 409, "duplicate-email")
+    assert body["detail"] == f"A borrower with email '{borrower['email']}' already exists."
+
+
+def test_no_copies_detail_names_the_book(book_client, make_book, make_borrower, lend):
+    book = make_book()
+    lend(book, make_borrower())
+
+    response = book_client.borrow_book(book["id"], make_borrower()["id"])
+
+    body = assert_problem(response, 409, "no-copies-available")
+    assert body["detail"] == f"No copies of book with id {book['id']} are available."
+
+
+def test_already_borrowed_detail_names_the_book_and_the_borrower(
+    book_client, make_book, make_borrower, lend
+):
+    book, borrower = make_book(total_copies=2), make_borrower()
+    lend(book, borrower)
+
+    response = book_client.borrow_book(book["id"], borrower["id"])
+
+    body = assert_problem(response, 409, "already-borrowed-by-borrower")
+    assert body["detail"] == f"Borrower {borrower['id']} already has a copy of book {book['id']}."
+
+
+def test_total_copies_below_loans_detail_names_the_book_and_the_loan_count(
+    book_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=3)
+    lend(book, make_borrower())
+    lend(book, make_borrower())
+
+    response = book_client.update_book(book["id"], {"total_copies": 1})
+
+    body = assert_problem(response, 409, "total-copies-below-loans")
+    expected = f"Book {book['id']} has 2 copies on loan, so total_copies cannot be lower."
+    assert body["detail"] == expected
+
+
+def test_delete_book_on_loan_detail_names_the_book(book_client, make_book, make_borrower, lend):
+    book = make_book()
+    lend(book, make_borrower())
+
+    body = assert_problem(book_client.delete_book(book["id"]), 409, "book-has-active-loans")
+
+    assert body["detail"] == f"Book {book['id']} cannot be deleted while copies are on loan."
+
+
+def test_delete_borrower_holding_a_book_detail_names_the_borrower(
+    borrower_client, make_book, make_borrower, lend
+):
+    borrower = make_borrower()
+    lend(make_book(), borrower)
+
+    response = borrower_client.delete_borrower(borrower["id"])
+
+    body = assert_problem(response, 409, "borrower-has-active-loans")
+    assert body["detail"] == (
+        f"Borrower {borrower['id']} cannot be deleted while holding borrowed books."
+    )
 
 
 # ---------------------------------------------------------------------------

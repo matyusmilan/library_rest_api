@@ -20,7 +20,7 @@ def test_bind_converts_an_aware_value_to_utc():
 
 
 def test_bind_rejects_a_naive_value():
-    with pytest.raises(ValueError, match="Naive datetime"):
+    with pytest.raises(ValueError, match=r"^Naive datetime: pass a timezone-aware value\.$"):
         column_type.process_bind_param(datetime(2026, 5, 1, 12, 0), dialect=None)
 
 

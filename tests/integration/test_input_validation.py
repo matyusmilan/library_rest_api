@@ -94,6 +94,11 @@ def test_book_isbn13_hyphenated_valid(book_client):
     assert book_client.create_book(book_payload(isbn="978-0-306-40615-7")).status_code == 201
 
 
+def test_book_isbn13_with_spaces_valid(book_client):
+    # spaces are ignored, like hyphens
+    assert book_client.create_book(book_payload(isbn="978 0 306 40615 7")).status_code == 201
+
+
 def test_book_isbn13_979_prefix_valid(book_client):
     # ISBN-13 can start with 979 as well as 978
     assert book_client.create_book(book_payload(isbn="9790306406157")).status_code == 201
@@ -119,6 +124,15 @@ def test_book_isbn13_wrong_prefix_returns_422(book_client):
 
 def test_book_isbn_special_characters_returns_422(book_client):
     assert book_client.create_book(book_payload(isbn="!@#$%^&*()")).status_code == 422
+
+
+def test_invalid_isbn_message_explains_the_accepted_formats(book_client):
+    response = book_client.create_book(book_payload(isbn="notanisbn"))
+
+    assert response.json()["errors"][0]["msg"] == (
+        "Value error, Invalid ISBN. Must be a 10-digit ISBN-10 (last digit may be X) "
+        "or a 13-digit ISBN-13 starting with 978 or 979. Hyphens and spaces are ignored."
+    )
 
 
 # ---------------------------------------------------------------------------
