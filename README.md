@@ -238,9 +238,17 @@ library/
 ├── .github/workflows/
 │   ├── ci.yml               # Run tests on every push/PR
 │   └── lint.yml             # Ruff lint, format check, and Bandit security scan
+├── TESTING.md               # Every test case, in tables
+├── ROADMAP.md               # What is not done yet, and what each item would involve
 ├── pyproject.toml           # Dependencies, Ruff config, pytest config
 └── uv.lock                  # Locked dependency versions
 ```
+
+## Further development
+
+Due dates, database migrations, API versioning and authentication are not implemented. See
+[ROADMAP.md](ROADMAP.md) for what each would involve, together with the known limits of the
+current version.
 
 ## OpenTelemetry
 
