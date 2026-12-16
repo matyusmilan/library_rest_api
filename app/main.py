@@ -8,6 +8,7 @@ from sqlalchemy import Engine
 from app.database import Base, engine
 from app.error_handlers import register_error_handlers
 from app.routers import books, borrowers
+from app.schemas.problem import VALIDATION_PROBLEM_RESPONSE
 from app.telemetry import configure_otel
 
 
@@ -27,6 +28,7 @@ def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None
         description="A RESTful API for managing a library's books and borrowers.",
         version="0.1.0",
         lifespan=lifespan,
+        responses={422: VALIDATION_PROBLEM_RESPONSE},
     )
     app.state.engine = db_engine or engine
 
