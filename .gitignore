@@ -23,6 +23,9 @@ htmlcov/
 # Ruff
 .ruff_cache/
 
+# mutmut (mutation testing) working copy and results
+mutants/
+
 # SQLite database files
 *.db
 *.db.bak

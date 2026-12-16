@@ -36,34 +36,26 @@ Three rules keep the tests honest:
    checked against the request it must send, so a typo in a URL fails one clear test instead of
    dozens of confusing ones.
 
-### Checking that a test refactoring did not weaken the tests
+### Mutation testing
 
-`scripts/mutation_check.sh` breaks the application on purpose, nine small ways, one at a time,
-and runs the whole suite against each. A mutant that **no** test catches is reported as
-`SURVIVED`, a gap in the tests. The failing test names of every mutant are saved, so two runs
-can be compared.
-
-| Mutant | What is broken |
-|---|---|
-| `M1_no_stock_check` | The stock check is removed from borrowing |
-| `M2_double_return` | A loan can be closed twice |
-| `M3_page_off_by_one` | A page returns one item too many |
-| `M4_conflict_as_400` | `409` answers become `400` |
-| `M5_delete_active` | Deleting a book removes active loans instead of returned ones |
-| `M6_any_isbn` | The ISBN validator accepts anything |
-| `M7_own_isbn_conflict` | A book conflicts with its own ISBN on update |
-| `M8_naive_timestamps` | Timestamps lose their UTC offset |
-| `M9_history_oldest` | The loan history lists the oldest loan first |
-
-The integration tests were moved onto the API clients one file at a time. Before and after, all
-nine mutants were caught, by **the same tests** for eight of them. The ninth
-(`M4_conflict_as_400`) is caught by one more test than before, because
-`test_conflicts_of_one_status_have_distinct_types` now also checks the status. All 267 earlier
-tests kept their names, and 27 tests of the support layer were added.
+Coverage tells which code the tests *run*, not whether they would *notice* a bug.
+[mutmut](https://github.com/boxed/mutmut) answers that. It changes the application code in small
+ways, one change at a time (a condition is dropped, a number becomes another number, a value
+becomes `None`), and runs the tests that cover the changed function. A mutant is **killed** when
+a test fails. It **survives** when every test still passes, which means the tests would not catch
+that bug.
 
 ```bash
-scripts/mutation_check.sh          # about 3 minutes; needs a clean app/ directory
+uv run mutmut run               # about 4 minutes; creates the ignored mutants/ folder
+uv run mutmut results           # lists the mutants that survived
+uv run mutmut show <name>       # shows the change a surviving mutant made
 ```
+
+A survivor is either a **gap in the tests**, fixed by writing a test, or an **equivalent mutant**:
+a change that does not alter the behaviour (for example `db.query(None)`, where SQLAlchemy finds
+the table from the filter anyway). Equivalent mutants are marked in the code with
+`# pragma: no mutate` and the reason. mutmut changes code inside functions only, so module-level
+definitions (such as the counter's name) need their own tests.
 
 ---
 

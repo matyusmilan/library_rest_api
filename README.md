@@ -172,6 +172,9 @@ uv run pytest tests/integration/ -v
 
 # All tests with coverage report (fails below 90%, branch coverage on)
 uv run pytest --cov=app --cov-report=term-missing
+
+# Mutation testing: do the tests notice deliberate bugs? (about 4 minutes)
+uv run mutmut run
 ```
 
 For a full description of every test case see [TESTING.md](TESTING.md).
@@ -236,8 +239,6 @@ library/
 │   ├── unit/                # Service-layer tests with mocked DB
 │   ├── integration/         # HTTP tests with in-memory SQLite, written against the API clients
 │   └── support/             # API clients, payload builders and problem assertions for the tests
-├── scripts/
-│   └── mutation_check.sh    # Breaks the app on purpose to prove the tests notice
 ├── .github/workflows/
 │   ├── ci.yml               # Run tests on every push/PR
 │   └── lint.yml             # Ruff lint, format check, and Bandit security scan
