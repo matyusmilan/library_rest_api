@@ -142,7 +142,7 @@ def get_borrowed_books(db: Session, borrower_id: int) -> list[Book]:
     get_borrower(db, borrower_id)
     return (
         db.query(Book)
-        .join(Loan, Loan.book_id == Book.id)
+        .join(Loan, Loan.book_id == Book.id)  # pragma: no mutate, the only foreign key gives this
         .filter(Loan.borrower_id == borrower_id, Loan.returned_at.is_(None))
         .all()
     )

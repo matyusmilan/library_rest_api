@@ -110,7 +110,7 @@ def test_borrow_increments_the_counter_by_one_per_loan(
     assert telemetry.borrowed_total(**attributes) == 1
 
 
-def test_the_counter_is_a_monotonic_sum_with_the_documented_name_and_unit(
+def test_the_counter_is_a_monotonic_sum_with_the_documented_name_unit_and_description(
     telemetry, book_client, make_book, make_borrower, lend
 ):
     lend(make_book(), make_borrower())
@@ -119,6 +119,7 @@ def test_the_counter_is_a_monotonic_sum_with_the_documented_name_and_unit(
 
     assert metric is not None, f"no metric named {COUNTER_NAME} was recorded"
     assert metric.unit == "1"
+    assert metric.description == "Total number of successful book borrow operations"
     assert metric.data.is_monotonic is True
 
 
