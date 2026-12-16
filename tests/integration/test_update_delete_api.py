@@ -4,38 +4,14 @@ Integration tests for changing and removing records: PATCH and DELETE on
 """
 
 import pytest
-from fastapi.testclient import TestClient
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
-def _isbn(n: int) -> str:
-    return f"978000000{n:04d}"
-
-
-def _create_book(client: TestClient, n: int = 1, copies: int = 1) -> dict:
-    payload = {"title": f"Book {n}", "author": f"Author {n}", "isbn": _isbn(n)}
-    response = client.post("/books/", json={**payload, "total_copies": copies})
-    assert response.status_code == 201
-    return response.json()
-
-
-def _create_borrower(client: TestClient, n: int = 1) -> dict:
-    payload = {"name": f"User {n}", "email": f"user{n}@example.com"}
-    response = client.post("/borrowers/", json=payload)
-    assert response.status_code == 201
-    return response.json()
-
-
-def _borrow(client: TestClient, book_id: int, borrower_id: int) -> None:
-    response = client.post(f"/books/{book_id}/borrow", json={"borrower_id": borrower_id})
-    assert response.status_code == 200
-
-
-def _get_book(client: TestClient, book_id: int) -> dict:
-    return client.get(f"/books/{book_id}").json()
+def _held_book_ids(borrower_client, borrower_id: int) -> list[int]:
+    return [b["id"] for b in borrower_client.list_borrowed_books(borrower_id).json()]
 
 
 # ---------------------------------------------------------------------------
@@ -43,36 +19,36 @@ def _get_book(client: TestClient, book_id: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def test_patch_book_changes_only_the_sent_fields(client: TestClient):
-    book = _create_book(client)
+def test_patch_book_changes_only_the_sent_fields(book_client, make_book):
+    book = make_book()
 
-    response = client.patch(f"/books/{book['id']}", json={"title": "New title"})
+    response = book_client.update_book(book["id"], {"title": "New title"})
 
     assert response.status_code == 200
     assert response.json() == {**book, "title": "New title"}
 
 
-def test_patch_book_isbn_of_another_book_returns_409(client: TestClient):
-    first, second = _create_book(client, 1), _create_book(client, 2)
+def test_patch_book_isbn_of_another_book_returns_409(book_client, make_book):
+    first, second = make_book(), make_book()
 
-    response = client.patch(f"/books/{second['id']}", json={"isbn": first["isbn"]})
+    response = book_client.update_book(second["id"], {"isbn": first["isbn"]})
 
     assert response.status_code == 409
-    assert _get_book(client, second["id"])["isbn"] == second["isbn"]
+    assert book_client.get_book(second["id"]).json()["isbn"] == second["isbn"]
 
 
-def test_patch_book_with_its_own_isbn_is_not_a_conflict(client: TestClient):
-    book = _create_book(client)
+def test_patch_book_with_its_own_isbn_is_not_a_conflict(book_client, make_book):
+    book = make_book()
 
-    response = client.patch(f"/books/{book['id']}", json={"isbn": book["isbn"], "title": "T"})
+    response = book_client.update_book(book["id"], {"isbn": book["isbn"], "title": "T"})
 
     assert response.status_code == 200
 
 
-def test_patch_book_to_a_new_isbn(client: TestClient):
-    book = _create_book(client)
+def test_patch_book_to_a_new_isbn(book_client, make_book):
+    book = make_book()
 
-    response = client.patch(f"/books/{book['id']}", json={"isbn": "0-306-40615-2"})
+    response = book_client.update_book(book["id"], {"isbn": "0-306-40615-2"})
 
     assert response.json()["isbn"] == "0-306-40615-2"
 
@@ -89,46 +65,50 @@ def test_patch_book_to_a_new_isbn(client: TestClient):
         {"total_copies": "many"},
     ],
 )
-def test_patch_book_with_an_invalid_body_returns_422(client: TestClient, body: dict):
-    book = _create_book(client)
+def test_patch_book_with_an_invalid_body_returns_422(book_client, make_book, body: dict):
+    book = make_book()
 
-    assert client.patch(f"/books/{book['id']}", json=body).status_code == 422
-
-
-def test_patch_unknown_book_returns_404(client: TestClient):
-    assert client.patch("/books/9999", json={"title": "x"}).status_code == 404
+    assert book_client.update_book(book["id"], body).status_code == 422
 
 
-def test_patch_total_copies_up_makes_the_new_copies_available(client: TestClient):
-    book = _create_book(client, copies=1)
+def test_patch_unknown_book_returns_404(book_client):
+    assert book_client.update_book(9999, {"title": "x"}).status_code == 404
 
-    body = client.patch(f"/books/{book['id']}", json={"total_copies": 4}).json()
+
+def test_patch_total_copies_up_makes_the_new_copies_available(book_client, make_book):
+    book = make_book(total_copies=1)
+
+    body = book_client.update_book(book["id"], {"total_copies": 4}).json()
 
     assert (body["total_copies"], body["available_copies"]) == (4, 4)
 
 
-def test_patch_total_copies_keeps_the_copies_on_loan_out_of_stock(client: TestClient):
-    book = _create_book(client, copies=3)
-    for n in (1, 2):
-        _borrow(client, book["id"], _create_borrower(client, n)["id"])  # 2 on loan, 1 free
+def test_patch_total_copies_keeps_the_copies_on_loan_out_of_stock(
+    book_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=3)
+    for _ in range(2):
+        lend(book, make_borrower())  # 2 on loan, 1 free
 
-    grown = client.patch(f"/books/{book['id']}", json={"total_copies": 5}).json()
-    shrunk = client.patch(f"/books/{book['id']}", json={"total_copies": 2}).json()
+    grown = book_client.update_book(book["id"], {"total_copies": 5}).json()
+    shrunk = book_client.update_book(book["id"], {"total_copies": 2}).json()
 
     assert (grown["total_copies"], grown["available_copies"]) == (5, 3)
     assert (shrunk["total_copies"], shrunk["available_copies"]) == (2, 0)  # exactly the loans
 
 
-def test_patch_total_copies_below_the_loans_returns_409_and_changes_nothing(client: TestClient):
-    book = _create_book(client, copies=3)
-    for n in (1, 2):
-        _borrow(client, book["id"], _create_borrower(client, n)["id"])
-    before = _get_book(client, book["id"])
+def test_patch_total_copies_below_the_loans_returns_409_and_changes_nothing(
+    book_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=3)
+    for _ in range(2):
+        lend(book, make_borrower())
+    before = book_client.get_book(book["id"]).json()
 
-    response = client.patch(f"/books/{book['id']}", json={"title": "New title", "total_copies": 1})
+    response = book_client.update_book(book["id"], {"title": "New title", "total_copies": 1})
 
     assert response.status_code == 409
-    assert _get_book(client, book["id"]) == before  # the title change was rolled back too
+    assert book_client.get_book(book["id"]).json() == before  # the title change was rolled back too
 
 
 # ---------------------------------------------------------------------------
@@ -136,64 +116,66 @@ def test_patch_total_copies_below_the_loans_returns_409_and_changes_nothing(clie
 # ---------------------------------------------------------------------------
 
 
-def test_delete_book_returns_204_and_removes_it(client: TestClient):
-    book = _create_book(client)
+def test_delete_book_returns_204_and_removes_it(book_client, make_book):
+    book = make_book()
 
-    response = client.delete(f"/books/{book['id']}")
+    response = book_client.delete_book(book["id"])
 
     assert response.status_code == 204
     assert response.content == b""
-    assert client.get(f"/books/{book['id']}").status_code == 404
-    assert client.get("/books/").json() == []
+    assert book_client.get_book(book["id"]).status_code == 404
+    assert book_client.list_books().json() == []
 
 
-def test_delete_unknown_book_returns_404(client: TestClient):
-    assert client.delete("/books/9999").status_code == 404
+def test_delete_unknown_book_returns_404(book_client):
+    assert book_client.delete_book(9999).status_code == 404
 
 
-def test_delete_book_twice_returns_404_the_second_time(client: TestClient):
-    book = _create_book(client)
-    client.delete(f"/books/{book['id']}")
+def test_delete_book_twice_returns_404_the_second_time(book_client, make_book):
+    book = make_book()
+    book_client.delete_book(book["id"])
 
-    assert client.delete(f"/books/{book['id']}").status_code == 404
+    assert book_client.delete_book(book["id"]).status_code == 404
 
 
-def test_delete_book_with_a_copy_on_loan_returns_409_and_keeps_everything(client: TestClient):
-    book = _create_book(client, copies=2)
-    borrower = _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
-    before = _get_book(client, book["id"])
+def test_delete_book_with_a_copy_on_loan_returns_409_and_keeps_everything(
+    book_client, borrower_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=2)
+    borrower = make_borrower()
+    lend(book, borrower)
+    before = book_client.get_book(book["id"]).json()
 
-    response = client.delete(f"/books/{book['id']}")
+    response = book_client.delete_book(book["id"])
 
     assert response.status_code == 409
-    assert _get_book(client, book["id"]) == before
-    assert [b["id"] for b in client.get(f"/borrowers/{borrower['id']}/books").json()] == [
-        book["id"]
-    ]
+    assert book_client.get_book(book["id"]).json() == before
+    assert _held_book_ids(borrower_client, borrower["id"]) == [book["id"]]
 
 
-def test_delete_book_after_every_copy_is_returned_succeeds(client: TestClient):
+def test_delete_book_after_every_copy_is_returned_succeeds(
+    book_client, borrower_client, make_book, make_borrower, lend, give_back
+):
     # Foreign keys are enforced, so a 204 also proves the loan history was removed with the book.
-    book = _create_book(client)
-    borrower = _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
-    client.post(f"/books/{book['id']}/return", json={"borrower_id": borrower["id"]})
+    book = make_book()
+    borrower = make_borrower()
+    lend(book, borrower)
+    give_back(book, borrower)
 
-    assert client.delete(f"/books/{book['id']}").status_code == 204
-    assert client.get(f"/borrowers/{borrower['id']}").status_code == 200
-    assert client.get(f"/borrowers/{borrower['id']}/books").json() == []
+    assert book_client.delete_book(book["id"]).status_code == 204
+    assert borrower_client.get_borrower(borrower["id"]).status_code == 200
+    assert borrower_client.list_borrowed_books(borrower["id"]).json() == []
 
 
-def test_delete_book_leaves_other_loans_untouched(client: TestClient):
-    deleted, kept = _create_book(client, 1), _create_book(client, 2)
-    borrower = _create_borrower(client)
-    _borrow(client, kept["id"], borrower["id"])
+def test_delete_book_leaves_other_loans_untouched(
+    book_client, borrower_client, make_book, make_borrower, lend
+):
+    deleted, kept = make_book(), make_book()
+    borrower = make_borrower()
+    lend(kept, borrower)
 
-    assert client.delete(f"/books/{deleted['id']}").status_code == 204
-    assert [b["id"] for b in client.get(f"/borrowers/{borrower['id']}/books").json()] == [
-        kept["id"]
-    ]
+    assert book_client.delete_book(deleted["id"]).status_code == 204
+    assert _held_book_ids(borrower_client, borrower["id"]) == [kept["id"]]
 
 
 # ---------------------------------------------------------------------------
@@ -201,38 +183,38 @@ def test_delete_book_leaves_other_loans_untouched(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_patch_borrower_changes_only_the_sent_fields(client: TestClient):
-    borrower = _create_borrower(client)
+def test_patch_borrower_changes_only_the_sent_fields(borrower_client, make_borrower):
+    borrower = make_borrower()
 
-    response = client.patch(f"/borrowers/{borrower['id']}", json={"name": "New name"})
+    response = borrower_client.update_borrower(borrower["id"], {"name": "New name"})
 
     assert response.status_code == 200
     assert response.json() == {**borrower, "name": "New name"}
 
 
-def test_patch_borrower_email_of_another_borrower_returns_409(client: TestClient):
-    first, second = _create_borrower(client, 1), _create_borrower(client, 2)
+def test_patch_borrower_email_of_another_borrower_returns_409(borrower_client, make_borrower):
+    first, second = make_borrower(), make_borrower()
 
-    response = client.patch(f"/borrowers/{second['id']}", json={"email": first["email"]})
+    response = borrower_client.update_borrower(second["id"], {"email": first["email"]})
 
     assert response.status_code == 409
-    assert client.get(f"/borrowers/{second['id']}").json()["email"] == second["email"]
+    assert borrower_client.get_borrower(second["id"]).json()["email"] == second["email"]
 
 
-def test_patch_borrower_with_its_own_email_is_not_a_conflict(client: TestClient):
-    borrower = _create_borrower(client)
+def test_patch_borrower_with_its_own_email_is_not_a_conflict(borrower_client, make_borrower):
+    borrower = make_borrower()
 
-    response = client.patch(
-        f"/borrowers/{borrower['id']}", json={"email": borrower["email"], "name": "Same email"}
+    response = borrower_client.update_borrower(
+        borrower["id"], {"email": borrower["email"], "name": "Same email"}
     )
 
     assert response.status_code == 200
 
 
-def test_patch_borrower_to_a_new_email(client: TestClient):
-    borrower = _create_borrower(client)
+def test_patch_borrower_to_a_new_email(borrower_client, make_borrower):
+    borrower = make_borrower()
 
-    response = client.patch(f"/borrowers/{borrower['id']}", json={"email": "new@example.com"})
+    response = borrower_client.update_borrower(borrower["id"], {"email": "new@example.com"})
 
     assert response.json()["email"] == "new@example.com"
 
@@ -240,14 +222,16 @@ def test_patch_borrower_to_a_new_email(client: TestClient):
 @pytest.mark.parametrize(
     "body", [{}, {"name": None}, {"email": None}, {"name": ""}, {"email": "not-an-email"}]
 )
-def test_patch_borrower_with_an_invalid_body_returns_422(client: TestClient, body: dict):
-    borrower = _create_borrower(client)
+def test_patch_borrower_with_an_invalid_body_returns_422(
+    borrower_client, make_borrower, body: dict
+):
+    borrower = make_borrower()
 
-    assert client.patch(f"/borrowers/{borrower['id']}", json=body).status_code == 422
+    assert borrower_client.update_borrower(borrower["id"], body).status_code == 422
 
 
-def test_patch_unknown_borrower_returns_404(client: TestClient):
-    assert client.patch("/borrowers/9999", json={"name": "x"}).status_code == 404
+def test_patch_unknown_borrower_returns_404(borrower_client):
+    assert borrower_client.update_borrower(9999, {"name": "x"}).status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -255,48 +239,54 @@ def test_patch_unknown_borrower_returns_404(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_delete_borrower_returns_204_and_removes_them(client: TestClient):
-    borrower = _create_borrower(client)
+def test_delete_borrower_returns_204_and_removes_them(borrower_client, make_borrower):
+    borrower = make_borrower()
 
-    response = client.delete(f"/borrowers/{borrower['id']}")
+    response = borrower_client.delete_borrower(borrower["id"])
 
     assert response.status_code == 204
     assert response.content == b""
-    assert client.get(f"/borrowers/{borrower['id']}").status_code == 404
-    assert client.get("/borrowers/").json() == []
+    assert borrower_client.get_borrower(borrower["id"]).status_code == 404
+    assert borrower_client.list_borrowers().json() == []
 
 
-def test_delete_unknown_borrower_returns_404(client: TestClient):
-    assert client.delete("/borrowers/9999").status_code == 404
+def test_delete_unknown_borrower_returns_404(borrower_client):
+    assert borrower_client.delete_borrower(9999).status_code == 404
 
 
-def test_delete_borrower_holding_a_book_returns_409_and_keeps_the_loan(client: TestClient):
-    book = _create_book(client)
-    borrower = _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
+def test_delete_borrower_holding_a_book_returns_409_and_keeps_the_loan(
+    book_client, borrower_client, make_book, make_borrower, lend
+):
+    book = make_book()
+    borrower = make_borrower()
+    lend(book, borrower)
 
-    response = client.delete(f"/borrowers/{borrower['id']}")
+    response = borrower_client.delete_borrower(borrower["id"])
 
     assert response.status_code == 409
-    assert client.get(f"/borrowers/{borrower['id']}").status_code == 200
-    assert _get_book(client, book["id"])["available_copies"] == 0
+    assert borrower_client.get_borrower(borrower["id"]).status_code == 200
+    assert book_client.get_book(book["id"]).json()["available_copies"] == 0
 
 
-def test_delete_borrower_after_returning_everything_succeeds(client: TestClient):
+def test_delete_borrower_after_returning_everything_succeeds(
+    book_client, borrower_client, make_book, make_borrower, lend, give_back
+):
     # Foreign keys are enforced, so a 204 also proves the loan history was removed with them.
-    book = _create_book(client)
-    borrower = _create_borrower(client)
-    _borrow(client, book["id"], borrower["id"])
-    client.post(f"/books/{book['id']}/return", json={"borrower_id": borrower["id"]})
+    book = make_book()
+    borrower = make_borrower()
+    lend(book, borrower)
+    give_back(book, borrower)
 
-    assert client.delete(f"/borrowers/{borrower['id']}").status_code == 204
-    assert _get_book(client, book["id"])["available_copies"] == 1
+    assert borrower_client.delete_borrower(borrower["id"]).status_code == 204
+    assert book_client.get_book(book["id"]).json()["available_copies"] == 1
 
 
-def test_delete_borrower_leaves_other_borrowers_loans_untouched(client: TestClient):
-    book = _create_book(client, copies=2)
-    leaving, staying = _create_borrower(client, 1), _create_borrower(client, 2)
-    _borrow(client, book["id"], staying["id"])
+def test_delete_borrower_leaves_other_borrowers_loans_untouched(
+    borrower_client, make_book, make_borrower, lend
+):
+    book = make_book(total_copies=2)
+    leaving, staying = make_borrower(), make_borrower()
+    lend(book, staying)
 
-    assert client.delete(f"/borrowers/{leaving['id']}").status_code == 204
-    assert [b["id"] for b in client.get(f"/borrowers/{staying['id']}/books").json()] == [book["id"]]
+    assert borrower_client.delete_borrower(leaving["id"]).status_code == 204
+    assert _held_book_ids(borrower_client, staying["id"]) == [book["id"]]
