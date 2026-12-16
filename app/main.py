@@ -26,7 +26,7 @@ def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None
     app = FastAPI(
         title="Library Management System",
         description="A RESTful API for managing a library's books and borrowers.",
-        version="0.1.0",
+        version="0.1.0",  # pragma: no mutate, also FastAPI's default; pinned by test_openapi
         lifespan=lifespan,
         responses={422: VALIDATION_PROBLEM_RESPONSE},
     )

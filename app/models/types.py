@@ -16,7 +16,7 @@ class UTCDateTime(TypeDecorator[datetime]):
     cache_ok = True
 
     def __init__(self) -> None:
-        super().__init__(timezone=True)
+        super().__init__(timezone=True)  # pragma: no mutate, no effect on SQLite; handled below
 
     def process_bind_param(self, value: datetime | None, dialect) -> datetime | None:
         if value is None:

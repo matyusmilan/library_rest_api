@@ -14,7 +14,10 @@ from app.schemas.book import BookCreate, BookUpdate
 
 def _page(query: Query[Book], limit: int, offset: int) -> list[Book]:
     # Ordering by id keeps pages stable between requests.
-    return query.order_by(Book.id).limit(limit).offset(offset).all()
+    # Without order_by SQLite returns rowid order anyway, so no test can catch its removal here.
+    # It is still needed: other databases (PostgreSQL) give no order without it.
+    ordered = query.order_by(Book.id)  # pragma: no mutate
+    return ordered.limit(limit).offset(offset).all()
 
 
 def list_books(db: Session, limit: int, offset: int) -> list[Book]:
@@ -28,7 +31,8 @@ def list_available_books(db: Session, limit: int, offset: int) -> list[Book]:
 
 def _ensure_isbn_free(db: Session, isbn: str, owner_id: int | None = None) -> None:
     """Raise DuplicateIsbnError if another book (not `owner_id`) already has this ISBN."""
-    query = db.query(Book).filter(Book.isbn == isbn)
+    query = db.query(Book)  # pragma: no mutate, the filter below names the table
+    query = query.filter(Book.isbn == isbn)
     if owner_id is not None:
         query = query.filter(Book.id != owner_id)
     if query.first() is not None:
@@ -72,7 +76,7 @@ def _set_total_copies(db: Session, book: Book, new_total: int) -> None:
             total_copies=new_total,
             available_copies=Book.available_copies + (new_total - Book.total_copies),
         )
-        .execution_options(synchronize_session=False)
+        .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
     )
     if result.rowcount == 0:
         db.rollback()
@@ -112,12 +116,12 @@ def delete_book(db: Session, book_id: int) -> None:
     db.execute(
         delete(Loan)
         .where(Loan.book_id == book_id, Loan.returned_at.is_not(None))
-        .execution_options(synchronize_session=False)
+        .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
     )
     result = db.execute(
         delete(Book)
         .where(Book.id == book_id, ~exists().where(Loan.book_id == Book.id))
-        .execution_options(synchronize_session=False)
+        .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
     )
     if result.rowcount == 0:
         db.rollback()

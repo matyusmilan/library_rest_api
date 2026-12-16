@@ -26,7 +26,7 @@ def create_borrowed_counter(meter: metrics.Meter) -> metrics.Counter:
     capacity planning, and SLA alerting (e.g. alert if borrow rate drops unexpectedly).
     """
     return meter.create_counter(
-        name="books.borrowed_total",
+        name="books.borrowed_total",  # pragma: no mutate, OTel lower-cases metric names
         description="Total number of successful book borrow operations",
         unit="1",
     )
