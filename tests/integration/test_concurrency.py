@@ -49,25 +49,10 @@ def file_client(tmp_path):
     engine.dispose()
 
 
-def _create_book(client: TestClient, n: int, copies: int) -> dict:
-    payload = {
-        "title": f"Book {n}",
-        "author": "A",
-        "isbn": f"978000000{n:04d}",
-        "total_copies": copies,
-    }
-    response = client.post("/books/", json=payload)
-    assert response.status_code == 201
-    return response.json()
-
-
-def _create_borrowers(client: TestClient, count: int) -> list[int]:
-    ids = []
-    for n in range(count):
-        response = client.post("/borrowers/", json={"name": f"U{n}", "email": f"u{n}@example.com"})
-        assert response.status_code == 201
-        ids.append(response.json()["id"])
-    return ids
+@pytest.fixture
+def client(file_client):
+    """Override the shared `client` so book_client, make_book, lend... use the file database."""
+    return file_client
 
 
 def _run_together(calls):
@@ -77,14 +62,10 @@ def _run_together(calls):
         return [future.result() for future in futures]
 
 
-def _borrow(client, book_id, borrower_id):
-    return client.post(f"/books/{book_id}/borrow", json={"borrower_id": borrower_id})
-
-
-def _active_loans(client, book_id, borrower_ids) -> int:
+def _active_loans(borrower_client, book_id, borrowers) -> int:
     return sum(
-        any(b["id"] == book_id for b in client.get(f"/borrowers/{borrower_id}/books").json())
-        for borrower_id in borrower_ids
+        any(b["id"] == book_id for b in borrower_client.list_borrowed_books(borrower["id"]).json())
+        for borrower in borrowers
     )
 
 
@@ -93,56 +74,55 @@ def _active_loans(client, book_id, borrower_ids) -> int:
 # ---------------------------------------------------------------------------
 
 
-def test_concurrent_borrows_never_hand_out_more_copies_than_exist(file_client: TestClient):
-    borrowers = _create_borrowers(file_client, WORKERS)
+def test_concurrent_borrows_never_hand_out_more_copies_than_exist(
+    book_client, borrower_client, make_book, make_borrower
+):
+    borrowers = [make_borrower() for _ in range(WORKERS)]
     copies = 3
 
     for round_no in range(ROUNDS):
-        book = _create_book(file_client, round_no, copies)
+        book = make_book(total_copies=copies)
 
         responses = _run_together(
-            [lambda b=b: _borrow(file_client, book["id"], b) for b in borrowers]
+            [lambda b=b: book_client.borrow_book(book["id"], b["id"]) for b in borrowers]
         )
 
         codes = Counter(r.status_code for r in responses)
         assert codes == {200: copies, 409: WORKERS - copies}, f"round {round_no}: {dict(codes)}"
-        assert file_client.get(f"/books/{book['id']}").json()["available_copies"] == 0
-        assert _active_loans(file_client, book["id"], borrowers) == copies
+        assert book_client.get_book(book["id"]).json()["available_copies"] == 0
+        assert _active_loans(borrower_client, book["id"], borrowers) == copies
 
 
-def test_the_same_borrower_racing_with_themselves_gets_one_copy(file_client: TestClient):
+def test_the_same_borrower_racing_with_themselves_gets_one_copy(
+    book_client, make_book, make_borrower
+):
     # Only the partial unique index stops this: both requests see a free copy and no loan yet.
-    borrower = _create_borrowers(file_client, 1)[0]
+    borrower = make_borrower()
 
     for round_no in range(ROUNDS):
-        book = _create_book(file_client, round_no, copies=5)
+        book = make_book(total_copies=5)
 
-        responses = _run_together([lambda: _borrow(file_client, book["id"], borrower)] * 4)
+        responses = _run_together([lambda: book_client.borrow_book(book["id"], borrower["id"])] * 4)
 
         codes = Counter(r.status_code for r in responses)
         assert codes == {200: 1, 409: 3}, f"round {round_no}: {dict(codes)}"
-        assert file_client.get(f"/books/{book['id']}").json()["available_copies"] == 4
+        assert book_client.get_book(book["id"]).json()["available_copies"] == 4
 
 
-def test_concurrent_returns_of_one_loan_free_exactly_one_copy(file_client: TestClient):
-    borrower = _create_borrowers(file_client, 1)[0]
+def test_concurrent_returns_of_one_loan_free_exactly_one_copy(
+    book_client, make_book, make_borrower, lend
+):
+    borrower = make_borrower()
 
     for round_no in range(ROUNDS):
-        book = _create_book(file_client, round_no, copies=2)
-        assert _borrow(file_client, book["id"], borrower).status_code == 200
+        book = make_book(total_copies=2)
+        lend(book, borrower)
 
-        responses = _run_together(
-            [
-                lambda: file_client.post(
-                    f"/books/{book['id']}/return", json={"borrower_id": borrower}
-                )
-            ]
-            * 4
-        )
+        responses = _run_together([lambda: book_client.return_book(book["id"], borrower["id"])] * 4)
 
         codes = Counter(r.status_code for r in responses)
         assert codes == {200: 1, 404: 3}, f"round {round_no}: {dict(codes)}"
-        assert file_client.get(f"/books/{book['id']}").json()["available_copies"] == 2  # not 3+
+        assert book_client.get_book(book["id"]).json()["available_copies"] == 2  # not 3+
 
 
 # ---------------------------------------------------------------------------
@@ -150,28 +130,28 @@ def test_concurrent_returns_of_one_loan_free_exactly_one_copy(file_client: TestC
 # ---------------------------------------------------------------------------
 
 
-def test_delete_racing_with_a_borrow_has_only_two_valid_outcomes(file_client: TestClient):
-    borrower = _create_borrowers(file_client, 1)[0]
-    outcomes = Counter()
+def test_delete_racing_with_a_borrow_has_only_two_valid_outcomes(
+    book_client, make_book, make_borrower, give_back
+):
+    borrower = make_borrower()
 
     for round_no in range(ROUNDS * 2):
-        book = _create_book(file_client, round_no, copies=1)
+        book = make_book(total_copies=1)
 
         deleted, borrowed = _run_together(
             [
-                lambda: file_client.delete(f"/books/{book['id']}"),
-                lambda: _borrow(file_client, book["id"], borrower),
+                lambda: book_client.delete_book(book["id"]),
+                lambda: book_client.borrow_book(book["id"], borrower["id"]),
             ]
         )
 
         outcome = (deleted.status_code, borrowed.status_code)
-        outcomes[outcome] += 1
         assert outcome in {(204, 404), (409, 200)}, f"round {round_no}: {outcome}"
         if outcome == (409, 200):  # the borrow won, so the book must still exist and be on loan
-            assert file_client.get(f"/books/{book['id']}").json()["available_copies"] == 0
-            file_client.post(f"/books/{book['id']}/return", json={"borrower_id": borrower})
+            assert book_client.get_book(book["id"]).json()["available_copies"] == 0
+            give_back(book, borrower)
         else:  # the delete won, so the book is gone
-            assert file_client.get(f"/books/{book['id']}").status_code == 404
+            assert book_client.get_book(book["id"]).status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -179,23 +159,25 @@ def test_delete_racing_with_a_borrow_has_only_two_valid_outcomes(file_client: Te
 # ---------------------------------------------------------------------------
 
 
-def test_resizing_during_borrows_keeps_the_copy_counts_consistent(file_client: TestClient):
-    borrowers = _create_borrowers(file_client, WORKERS)
+def test_resizing_during_borrows_keeps_the_copy_counts_consistent(
+    book_client, borrower_client, make_book, make_borrower
+):
+    borrowers = [make_borrower() for _ in range(WORKERS)]
 
     for round_no in range(ROUNDS):
-        book = _create_book(file_client, round_no, copies=4)
+        book = make_book(total_copies=4)
         new_total = 2 + round_no % 3  # 2, 3 or 4: sometimes below what may be on loan
 
         responses = _run_together(
-            [lambda b=b: _borrow(file_client, book["id"], b) for b in borrowers]
-            + [lambda: file_client.patch(f"/books/{book['id']}", json={"total_copies": new_total})]
+            [lambda b=b: book_client.borrow_book(book["id"], b["id"]) for b in borrowers]
+            + [lambda: book_client.update_book(book["id"], {"total_copies": new_total})]
         )
 
         statuses = [r.status_code for r in responses]
         assert not [s for s in statuses if s >= 500], f"round {round_no}: {statuses}"
         assert set(statuses) <= {200, 409}
 
-        final = file_client.get(f"/books/{book['id']}").json()
-        on_loan = _active_loans(file_client, book["id"], borrowers)
+        final = book_client.get_book(book["id"]).json()
+        on_loan = _active_loans(borrower_client, book["id"], borrowers)
         assert final["available_copies"] == final["total_copies"] - on_loan, f"round {round_no}"
         assert 0 <= final["available_copies"] <= final["total_copies"]
