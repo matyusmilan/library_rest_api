@@ -12,44 +12,19 @@ from fastapi.testclient import TestClient
 
 from app.database import get_db
 from app.error_handlers import register_error_handlers
-
-PROBLEM_JSON = "application/problem+json"
-TYPE_PREFIX = "urn:library:problem:"
-
-BOOK = {"title": "Clean Code", "author": "Robert C. Martin", "isbn": "978-0-13-235088-4"}
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _create_book(client: TestClient, copies: int = 1) -> dict:
-    response = client.post("/books/", json={**BOOK, "total_copies": copies})
-    assert response.status_code == 201
-    return response.json()
-
-
-def _create_borrower(client: TestClient, n: int = 1) -> dict:
-    response = client.post("/borrowers/", json={"name": f"U{n}", "email": f"u{n}@example.com"})
-    assert response.status_code == 201
-    return response.json()
-
-
-def _borrow(client: TestClient, book_id: int, borrower_id: int):
-    return client.post(f"/books/{book_id}/borrow", json={"borrower_id": borrower_id})
-
+from tests.support.builders import book_payload
+from tests.support.problems import PROBLEM_JSON, TYPE_PREFIX, assert_problem
 
 # ---------------------------------------------------------------------------
 # Domain errors (404 and 409)
 # ---------------------------------------------------------------------------
 
 
-def test_not_found_is_a_problem_document(client: TestClient):
-    response = client.get("/books/9999")
+def test_not_found_is_a_problem_document(book_client):
+    response = book_client.get_book(9999)
 
-    assert response.status_code == 404
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json() == {
+    body = assert_problem(response, 404, "book-not-found")
+    assert body == {
         "type": TYPE_PREFIX + "book-not-found",
         "title": "Book not found",
         "status": 404,
@@ -58,31 +33,31 @@ def test_not_found_is_a_problem_document(client: TestClient):
     }
 
 
-def test_conflict_is_a_problem_document(client: TestClient):
-    _create_book(client)
+def test_conflict_is_a_problem_document(book_client, make_book):
+    book = make_book()
 
-    response = client.post("/books/", json=BOOK)
+    response = book_client.create_book(book_payload(isbn=book["isbn"]))
 
-    assert response.status_code == 409
-    assert response.headers["content-type"] == PROBLEM_JSON
-    body = response.json()
-    assert body["type"] == TYPE_PREFIX + "duplicate-isbn"
+    body = assert_problem(response, 409, "duplicate-isbn")
     assert body["title"] == "Duplicate ISBN"
-    assert body["status"] == 409
-    assert "978-0-13-235088-4" in body["detail"]
+    assert book["isbn"] in body["detail"]
     assert body["instance"] == "/books/"
 
 
-def test_conflicts_of_one_status_have_distinct_types(client: TestClient):
-    book = _create_book(client, copies=1)
-    first, second = _create_borrower(client, 1), _create_borrower(client, 2)
-    _borrow(client, book["id"], first["id"])
+def test_conflicts_of_one_status_have_distinct_types(book_client, make_book, make_borrower, lend):
+    book = make_book(total_copies=1)
+    first, second = make_borrower(), make_borrower()
+    lend(book, first)
 
-    no_copies = _borrow(client, book["id"], second["id"]).json()  # nothing left to lend
-    holds_one = _borrow(client, book["id"], first["id"]).json()  # first already has a copy
+    # nothing left to lend
+    no_copies = assert_problem(
+        book_client.borrow_book(book["id"], second["id"]), 409, "no-copies-available"
+    )
+    # first already has a copy
+    assert_problem(
+        book_client.borrow_book(book["id"], first["id"]), 409, "already-borrowed-by-borrower"
+    )
 
-    assert no_copies["type"] == TYPE_PREFIX + "no-copies-available"
-    assert holds_one["type"] == TYPE_PREFIX + "already-borrowed-by-borrower"
     assert no_copies["title"] == "No copies available"
 
 
@@ -91,45 +66,40 @@ def test_conflicts_of_one_status_have_distinct_types(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_validation_error_is_a_problem_document_with_errors(client: TestClient):
-    response = client.post("/books/", json={})
+def test_validation_error_is_a_problem_document_with_errors(book_client):
+    response = book_client.create_book({})
 
-    assert response.status_code == 422
-    assert response.headers["content-type"] == PROBLEM_JSON
-    body = response.json()
-    assert body["type"] == TYPE_PREFIX + "validation-error"
-    assert body["status"] == 422
+    body = assert_problem(response, 422, "validation-error")
     assert isinstance(body["detail"], str)  # RFC 9457: a string, not the old list
     assert body["instance"] == "/books/"
     missing = {tuple(error["loc"]) for error in body["errors"]}
     assert {("body", "title"), ("body", "author"), ("body", "isbn")} <= missing
 
 
-def test_validation_errors_carry_only_location_message_and_type(client: TestClient):
+def test_validation_errors_carry_only_location_message_and_type(book_client):
     long_title = "A" * 300  # over the limit, so it is rejected
 
-    response = client.post("/books/", json={**BOOK, "title": long_title})
+    response = book_client.create_book(book_payload(title=long_title))
 
-    assert response.status_code == 422
-    assert all(set(error) == {"loc", "msg", "type"} for error in response.json()["errors"])
+    body = assert_problem(response, 422)
+    assert all(set(error) == {"loc", "msg", "type"} for error in body["errors"])
     assert long_title not in response.text  # the rejected input is not echoed back
 
 
-def test_malformed_json_is_a_problem_document(client: TestClient):
-    response = client.post(
+def test_malformed_json_is_a_problem_document(book_client):
+    # Wire-level: the client methods only send valid JSON, so use the raw client.
+    response = book_client.http.post(
         "/books/", content='{"title": ', headers={"Content-Type": "application/json"}
     )
 
-    assert response.status_code == 422
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json()["type"] == TYPE_PREFIX + "validation-error"
+    assert_problem(response, 422, "validation-error")
 
 
-def test_invalid_query_parameter_is_a_problem_document(client: TestClient):
-    response = client.get("/books/?limit=0")
+def test_invalid_query_parameter_is_a_problem_document(book_client):
+    response = book_client.list_books(limit=0)
 
-    assert response.status_code == 422
-    assert response.json()["errors"][0]["loc"] == ["query", "limit"]
+    body = assert_problem(response, 422)
+    assert body["errors"][0]["loc"] == ["query", "limit"]
 
 
 # ---------------------------------------------------------------------------
@@ -137,12 +107,11 @@ def test_invalid_query_parameter_is_a_problem_document(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_unknown_route_is_a_problem_document(client: TestClient):
+def test_unknown_route_is_a_problem_document(client):
     response = client.get("/nope")
 
-    assert response.status_code == 404
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json() == {
+    body = assert_problem(response, 404)
+    assert body == {
         "type": "about:blank",
         "title": "Not Found",
         "status": 404,
@@ -151,12 +120,11 @@ def test_unknown_route_is_a_problem_document(client: TestClient):
     }
 
 
-def test_method_not_allowed_keeps_the_allow_header(client: TestClient):
+def test_method_not_allowed_keeps_the_allow_header(client):
     response = client.delete("/borrowers/")
 
-    assert response.status_code == 405
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json()["title"] == "Method Not Allowed"
+    body = assert_problem(response, 405)
+    assert body["title"] == "Method Not Allowed"
     assert "GET" in response.headers["allow"]
 
 
@@ -165,7 +133,7 @@ def test_method_not_allowed_keeps_the_allow_header(client: TestClient):
 # ---------------------------------------------------------------------------
 
 
-def test_unexpected_error_is_a_generic_problem_document(client: TestClient):
+def test_unexpected_error_is_a_generic_problem_document(client):
     def broken_session():
         raise RuntimeError("secret internal detail")
         yield  # pragma: no cover - makes this a generator, as FastAPI expects
@@ -174,9 +142,8 @@ def test_unexpected_error_is_a_generic_problem_document(client: TestClient):
     # The default client re-raises server errors into the test; this one returns the response.
     response = TestClient(client.app, raise_server_exceptions=False).get("/books/")
 
-    assert response.status_code == 500
-    assert response.headers["content-type"] == PROBLEM_JSON
-    assert response.json()["detail"] == "An unexpected error occurred."
+    body = assert_problem(response, 500)
+    assert body["detail"] == "An unexpected error occurred."
     assert "secret internal detail" not in response.text
 
 
@@ -194,14 +161,14 @@ def test_unexpected_error_is_a_generic_problem_document(client: TestClient):
         ("get", "/nope", {}, 404),
     ],
 )
-def test_status_member_matches_the_http_status(client: TestClient, method, url, kwargs, expected):
+def test_status_member_matches_the_http_status(client, method, url, kwargs, expected):
     response = getattr(client, method)(url, **kwargs)
 
     assert response.status_code == expected
     assert response.json()["status"] == expected
 
 
-def test_openapi_documents_the_validation_problem_not_the_old_default(client: TestClient):
+def test_openapi_documents_the_validation_problem_not_the_old_default(client):
     schema = client.get("/openapi.json").json()
 
     content = schema["paths"]["/books/"]["post"]["responses"]["422"]["content"]
