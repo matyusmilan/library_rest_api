@@ -18,14 +18,20 @@ from app.services.borrower_service import get_borrower
 tracer = trace.get_tracer(__name__)
 meter = metrics.get_meter(__name__)
 
-# Tracks how many times a book has been successfully borrowed.
-# This is the most business-critical operation: it drives inventory decisions,
-# capacity planning, and SLA alerting (e.g. alert if borrow rate drops unexpectedly).
-books_borrowed_counter = meter.create_counter(
-    name="books.borrowed_total",
-    description="Total number of successful book borrow operations",
-    unit="1",
-)
+def create_borrowed_counter(meter: metrics.Meter) -> metrics.Counter:
+    """Tracks how many times a book has been successfully borrowed.
+
+    This is the most business-critical operation: it drives inventory decisions,
+    capacity planning, and SLA alerting (e.g. alert if borrow rate drops unexpectedly).
+    """
+    return meter.create_counter(
+        name="books.borrowed_total",
+        description="Total number of successful book borrow operations",
+        unit="1",
+    )
+
+
+books_borrowed_counter = create_borrowed_counter(meter)
 
 
 def _open_loan(db: Session, book_id: int, borrower_id: int) -> None:

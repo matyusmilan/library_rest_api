@@ -1,22 +1,24 @@
 """
 Telemetry: the `book.borrow` span and the `books.borrowed_total` counter the README promises.
 
-The application creates its tracer and counter when the module is imported, and they become
-real the moment a provider is installed, exactly as in production (see `configure_otel`).
-These tests install in-memory providers once for the whole run and read back what was recorded,
-so the names, the attributes and the values are checked, not just that something was called.
+Spans are recorded by an in-memory exporter attached to the active tracer provider. The counter
+is built by the application's own `create_borrowed_counter` on a private meter provider with an
+in-memory reader. Both are read back, so the names, the attributes and the values are checked,
+not just that something was called.
 """
 
 from dataclasses import dataclass
 
 import pytest
-from opentelemetry import metrics, trace
+from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
+
+from app.services import loan_service
 
 COUNTER_NAME = "books.borrowed_total"
 
@@ -40,33 +42,45 @@ class Telemetry:
         return None
 
     def borrowed_total(self, **attributes: str) -> int:
-        """The count for one set of attributes. It is cumulative over the whole test run."""
+        """The count for one set of attributes, recorded during this test."""
         metric = self.counter()
         if metric is None:
             return 0
         return sum(p.value for p in metric.data.data_points if dict(p.attributes) == attributes)
 
 
-@pytest.fixture(scope="session")
-def _recorders():
-    spans = InMemorySpanExporter()
-    tracer_provider = TracerProvider()
-    tracer_provider.add_span_processor(SimpleSpanProcessor(spans))
-    reader = InMemoryMetricReader()
-    meter_provider = MeterProvider(metric_readers=[reader])
+def _active_sdk_tracer_provider() -> TracerProvider:
+    """The SDK tracer provider in use, installing one if none is set yet.
 
-    trace.set_tracer_provider(tracer_provider)
-    metrics.set_meter_provider(meter_provider)
-    # OpenTelemetry ignores a second provider; fail loudly instead of reading an empty recorder.
-    assert trace.get_tracer_provider() is tracer_provider, "a provider was installed earlier"
-    return spans, reader
+    OpenTelemetry allows a global provider to be set only once per process, and pytest may run
+    more than once in one process (mutmut does). So attach to the provider that is already
+    there instead of assuming this test installs the first one.
+    """
+    if not isinstance(trace.get_tracer_provider(), TracerProvider):
+        trace.set_tracer_provider(TracerProvider())
+    provider = trace.get_tracer_provider()
+    assert isinstance(provider, TracerProvider), f"not an SDK provider: {provider!r}"
+    return provider
 
 
 @pytest.fixture
-def telemetry(_recorders) -> Telemetry:
-    spans, reader = _recorders
-    spans.clear()
-    return Telemetry(spans, reader)
+def telemetry(monkeypatch) -> Telemetry:
+    spans = InMemorySpanExporter()
+    processor = SimpleSpanProcessor(spans)
+    _active_sdk_tracer_provider().add_span_processor(processor)
+
+    # A meter provider cannot take a new reader after it is created, so record the counter on a
+    # private provider instead. It is built by the application's own `create_borrowed_counter`,
+    # so its name, description and unit are what the tests check.
+    reader = InMemoryMetricReader()
+    meter = MeterProvider(metric_readers=[reader]).get_meter(loan_service.__name__)
+    monkeypatch.setattr(
+        loan_service, "books_borrowed_counter", loan_service.create_borrowed_counter(meter)
+    )
+
+    yield Telemetry(spans, reader)
+
+    processor.shutdown()  # stop recording; the provider itself belongs to the process
 
 
 def test_borrow_records_a_span_describing_the_loan(
@@ -90,11 +104,10 @@ def test_borrow_increments_the_counter_by_one_per_loan(
 ):
     book, borrower = make_book(total_copies=2), make_borrower()
     attributes = {"book.id": str(book["id"]), "borrower.id": str(borrower["id"])}
-    before = telemetry.borrowed_total(**attributes)
 
     book_client.borrow_book(book["id"], borrower["id"])
 
-    assert telemetry.borrowed_total(**attributes) == before + 1
+    assert telemetry.borrowed_total(**attributes) == 1
 
 
 def test_the_counter_is_a_monotonic_sum_with_the_documented_name_and_unit(
@@ -113,8 +126,6 @@ def test_failed_borrow_marks_the_span_as_error_and_is_not_counted(
     telemetry, book_client, make_borrower
 ):
     borrower = make_borrower()
-    attributes = {"book.id": "9999", "borrower.id": str(borrower["id"])}
-    before = telemetry.borrowed_total(**attributes)
 
     assert book_client.borrow_book(9999, borrower["id"]).status_code == 404
 
@@ -123,4 +134,4 @@ def test_failed_borrow_marks_the_span_as_error_and_is_not_counted(
     assert span.status.description.startswith("BookNotFoundError")
     assert [event.name for event in span.events] == ["exception"]
     assert dict(span.attributes) == {"book.id": 9999, "borrower.id": borrower["id"]}
-    assert telemetry.borrowed_total(**attributes) == before
+    assert telemetry.counter() is None  # nothing was counted
