@@ -18,6 +18,7 @@ from app.services.borrower_service import get_borrower
 tracer = trace.get_tracer(__name__)
 meter = metrics.get_meter(__name__)
 
+
 def create_borrowed_counter(meter: metrics.Meter) -> metrics.Counter:
     """Tracks how many times a book has been successfully borrowed.
 
