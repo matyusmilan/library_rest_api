@@ -6,6 +6,8 @@ wired to it, so tests are fully isolated from each other and from the
 development database.
 """
 
+from collections.abc import Callable
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -14,6 +16,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import create_app
+from tests.support.builders import book_payload, borrower_payload
+from tests.support.clients import BookClient, BorrowerClient
 
 TEST_DATABASE_URL = "sqlite://"  # pure in-memory, no file
 
@@ -45,3 +49,66 @@ def client() -> TestClient:
         yield c
 
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture
+def book_client(client: TestClient) -> BookClient:
+    return BookClient(client)
+
+
+@pytest.fixture
+def borrower_client(client: TestClient) -> BorrowerClient:
+    return BorrowerClient(client)
+
+
+# The fixtures below are for arranging a test. They assert that the step worked, so a broken
+# setup fails loudly. The behaviour under test is called through the clients instead, which
+# return the raw response for the test to check.
+
+
+@pytest.fixture
+def make_book(book_client: BookClient) -> Callable[..., dict]:
+    """Create a book with unique valid data; `make_book(total_copies=3)` overrides fields."""
+
+    def make(**overrides: object) -> dict:
+        response = book_client.create_book(book_payload(**overrides))
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    return make
+
+
+@pytest.fixture
+def make_borrower(borrower_client: BorrowerClient) -> Callable[..., dict]:
+    """Register a borrower with a unique e-mail; fields can be overridden."""
+
+    def make(**overrides: object) -> dict:
+        response = borrower_client.create_borrower(borrower_payload(**overrides))
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    return make
+
+
+@pytest.fixture
+def lend(book_client: BookClient) -> Callable[[dict, dict], dict]:
+    """Lend a copy of `book` to `borrower`; returns the updated book."""
+
+    def lend_copy(book: dict, borrower: dict) -> dict:
+        response = book_client.borrow_book(book["id"], borrower["id"])
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return lend_copy
+
+
+@pytest.fixture
+def give_back(book_client: BookClient) -> Callable[[dict, dict], dict]:
+    """Take `borrower`'s copy of `book` back; returns the updated book."""
+
+    def give_back_copy(book: dict, borrower: dict) -> dict:
+        response = book_client.return_book(book["id"], borrower["id"])
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return give_back_copy
