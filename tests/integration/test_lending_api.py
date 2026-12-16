@@ -160,6 +160,22 @@ def test_return_by_unknown_borrower_returns_404(book_client, make_book):
     assert book_client.return_book(book["id"], 9999).status_code == 404
 
 
+def test_returning_one_title_keeps_the_borrowers_other_loans(
+    book_client, borrower_client, make_book, make_borrower, lend
+):
+    first, second = make_book(), make_book()
+    borrower = make_borrower()
+    lend(first, borrower)
+    lend(second, borrower)
+
+    response = book_client.return_book(first["id"], borrower["id"])
+
+    assert response.status_code == 200
+    assert _held_book_ids(borrower_client, borrower["id"]) == [second["id"]]
+    assert _available(book_client, first["id"]) == 1
+    assert _available(book_client, second["id"]) == 0  # still lent out
+
+
 # ---------------------------------------------------------------------------
 # Invariant
 # ---------------------------------------------------------------------------

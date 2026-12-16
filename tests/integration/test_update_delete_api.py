@@ -178,6 +178,23 @@ def test_delete_book_leaves_other_loans_untouched(
     assert _held_book_ids(borrower_client, borrower["id"]) == [kept["id"]]
 
 
+def test_delete_book_leaves_other_books_untouched(book_client, make_book):
+    deleted, kept = make_book(), make_book()
+
+    assert book_client.delete_book(deleted["id"]).status_code == 204
+
+    assert [b["id"] for b in book_client.list_books().json()] == [kept["id"]]
+
+
+def test_patch_total_copies_leaves_other_books_untouched(book_client, make_book):
+    resized, other = make_book(total_copies=2), make_book(total_copies=2)
+    before = book_client.get_book(other["id"]).json()
+
+    book_client.update_book(resized["id"], {"total_copies": 7})
+
+    assert book_client.get_book(other["id"]).json() == before
+
+
 # ---------------------------------------------------------------------------
 # PATCH /borrowers/{id}
 # ---------------------------------------------------------------------------
@@ -290,3 +307,25 @@ def test_delete_borrower_leaves_other_borrowers_loans_untouched(
 
     assert borrower_client.delete_borrower(leaving["id"]).status_code == 204
     assert _held_book_ids(borrower_client, staying["id"]) == [book["id"]]
+
+
+def test_delete_borrower_leaves_other_borrowers_untouched(borrower_client, make_borrower):
+    deleted, kept = make_borrower(), make_borrower()
+
+    assert borrower_client.delete_borrower(deleted["id"]).status_code == 204
+
+    assert [b["id"] for b in borrower_client.list_borrowers().json()] == [kept["id"]]
+
+
+def test_delete_borrower_keeps_the_loan_history_of_other_borrowers(
+    borrower_client, make_book, make_borrower, lend, give_back
+):
+    book = make_book(total_copies=2)
+    leaving, staying = make_borrower(), make_borrower()
+    for borrower in (leaving, staying):
+        lend(book, borrower)
+        give_back(book, borrower)
+
+    assert borrower_client.delete_borrower(leaving["id"]).status_code == 204
+
+    assert len(borrower_client.list_loans(staying["id"]).json()) == 1
