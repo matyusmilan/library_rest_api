@@ -12,6 +12,7 @@ would involve. Nothing here is started.
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
 | 5 | [Performance tests (Locust)](#5-performance-tests-locust) | Medium | No | No |
 | 6 | [Reliability and fault injection](#6-reliability-and-fault-injection) | Medium | Maybe (a new `503` response) | No |
+| 7 | [Test client coverage check](#7-test-client-coverage-check) | Small | No | No |
 
 **Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
@@ -221,6 +222,61 @@ a failed insert. Nothing simulates a broken database. Three facts matter for the
 2. Set timeouts and `pool_pre_ping` on the engine? With which values?
 3. Is the `fault` suite part of the default run, with only the restart test opt-in?
 4. SQLite only in the first round, or PostgreSQL as well?
+
+## 7. Test client coverage check
+
+**Today:** two tests guard the test support layer, and a gap sits between them.
+- `test_openapi_lists_exactly_the_documented_endpoints` pins the exact list of endpoints, so a
+  new route fails it until the list is updated.
+- `test_client_method_sends_the_documented_request` (`tests/unit/test_support.py`) checks, for
+  each row of its `REQUESTS` table, the request a client method sends.
+
+Nothing connects the two. A new endpoint can be added to the pinned list while no client method
+exists for it, and every test stays green. The rule "a new client method needs a row in
+`test_support.py`" is only a convention, so a method without a row is not noticed either. The
+integration tests then drift back to raw `client.post(...)` calls for the new endpoint, which is
+the thing the support layer exists to prevent.
+
+**Approach**
+- One test that reads `/openapi.json` (through the `client` fixture, like `test_openapi.py`, so
+  `tests/support/` still does not import from `app`) and checks, in both directions:
+  1. **Every OpenAPI operation (method and path) is covered by a client method.**
+  2. **Every public client method is covered by a row in `REQUESTS`**, found with `inspect`
+     over `BookClient`, `BorrowerClient` and `HealthClient`, so a method without a row fails.
+- The link is the `REQUESTS` table, which already holds the method and the path of each client
+  method. The check compares those pairs with the OpenAPI operations. A path with an id
+  (`/books/1`) is matched to its template (`/books/{book_id}`) by pattern.
+- A small, explicit **allow-list** for operations that are deliberately reached only through the
+  raw client, each with a reason in a comment. An empty list is the goal.
+- The failure message names the missing operation, for example `no client method for PATCH
+  /books/{book_id}`, so the fix is obvious.
+
+**Dilemmas**
+- **How to link a method to an operation.** Options: (a) the `REQUESTS` table, no change to the
+  clients, but the link is data in a test file; (b) a decorator on each client method
+  (`@operation("POST", "/books/")`), explicit and next to the code, but it adds a mechanism to
+  `tests/support/`; (c) match the generated `operationId` or the route function name, which
+  needs no extra data but breaks silently when a name changes, and the steering file already
+  treats route names as stable for another reason. Proposal: (a), because it adds nothing new.
+  Move to (b) only if the table becomes hard to keep.
+- **Where the check belongs.** In `tests/unit/test_support.py` it sits with the
+  other support tests, but it needs the app through the `client` fixture, which is an
+  integration concern. `tests/integration/test_openapi.py` fits the fixture and the subject.
+  Proposal: put it next to the other OpenAPI tests.
+- **Routes outside the schema.** A route with `include_in_schema=False` is not in the OpenAPI
+  document, so this check cannot see it. Decide whether such routes may exist at all.
+- **Is it too strict?** An endpoint nobody tests through a client is a gap in itself, so a
+  failing check is the intended signal. The allow-list keeps it from becoming a reason to
+  disable the test.
+
+**Proof that it works:** add a throw-away route, or remove one `REQUESTS` row, and the test must
+fail with the message above. Do this once by hand, as the steering file asks for the property
+suite.
+
+**Decide:**
+1. Link through the `REQUESTS` table (proposed), a decorator, or the operation id?
+2. In `test_openapi.py` (proposed) or `test_support.py`?
+3. Should an allow-list exist from the start, or only when a real case appears?
 
 ## Other known gaps
 
