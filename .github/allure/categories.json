@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Product defects (assertion failed)",
+    "matchedStatuses": ["failed"],
+    "messageRegex": ".*AssertionError.*"
+  },
+  {
+    "name": "Server errors (5xx or unexpected exception)",
+    "matchedStatuses": ["broken", "failed"],
+    "messageRegex": ".*(500|Internal Server Error|OperationalError).*"
+  },
+  {
+    "name": "Test defects (setup or test code error)",
+    "matchedStatuses": ["broken"]
+  },
+  {
+    "name": "Skipped (for example no PostgreSQL server)",
+    "matchedStatuses": ["skipped"]
+  }
+]

@@ -33,6 +33,39 @@ each worker is a separate process with its own unique-data counter. Measured on 
 `-n auto` 8.2 s. Coverage is 98.34% both ways, 10 repeated runs and 5 random orders
 (`pytest-randomly`) all passed. Do not combine `-n` with `mutmut`.
 
+### Allure report
+
+Every CI job writes its results with `--alluredir=allure-results` (`allure-pytest`) and uploads
+them as an artifact. The `report` job merges the results of all jobs, builds one
+[Allure](https://allurereport.org/) report and keeps it in two places:
+- On every run: the **`allure-report` artifact** of the workflow run, and a short pass/fail table
+  in the run summary.
+- On every push to `main`: **GitHub Pages**, at
+  <https://matyusmilan.github.io/library_rest_api/>. The report keeps the history of earlier runs,
+  so the trend graph and the "new failures" view work. Enable it once under *Settings, Pages,
+  Deploy from a branch, `gh-pages`*.
+
+What the report shows beyond a plain pass/fail list:
+
+| Tab | Content |
+|---|---|
+| Overview | Totals, the share of each result, the trend over runs, the environment (Python, databases, commit) |
+| Behaviors | One epic (`Library API`) and one feature per test level (Unit, Integration, Security, Concurrency, Property, Contract, E2e), set in `tests/conftest.py` |
+| Suites | The same tests by package and module |
+| Categories | Failures sorted into product defects, server errors, test defects and skipped (`.github/allure/categories.json`) |
+| Graphs, Timeline | Duration per test and a parallel-run timeline |
+
+Tests that run on both databases show up once per suite, and the `postgres` tag separates the
+PostgreSQL run. The coverage run is deliberately not in the report: it repeats the unit,
+integration and security tests, and would count them twice.
+
+To build the report locally (needs Java and the [Allure command line](https://allurereport.org/docs/install/)):
+
+```bash
+uv run pytest --alluredir=allure-results
+allure serve allure-results
+```
+
 ---
 
 ## Test infrastructure

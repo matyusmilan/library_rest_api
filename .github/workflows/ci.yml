@@ -27,14 +27,21 @@ jobs:
         run: uv sync --extra dev
 
       - name: Run unit tests
-        run: uv run pytest tests/unit/ -v --tb=short -n auto
+        run: uv run pytest tests/unit/ -v --tb=short -n auto --alluredir=allure-results
 
       - name: Run integration tests
-        run: uv run pytest tests/integration/ -v --tb=short -n auto
+        run: uv run pytest tests/integration/ -v --tb=short -n auto --alluredir=allure-results
       - name: Run security tests
-        run: uv run pytest tests/security/ -v --tb=short -n auto
+        run: uv run pytest tests/security/ -v --tb=short -n auto --alluredir=allure-results
       - name: Run concurrency tests
-        run: uv run pytest tests/concurrency/ -v --tb=short
+        run: uv run pytest tests/concurrency/ -v --tb=short --alluredir=allure-results
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-test
+          path: allure-results
+          if-no-files-found: ignore
 
       - name: Run all other tests with coverage
         run: >-
@@ -78,7 +85,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run the tests that need PostgreSQL
-        run: uv run pytest -m postgres -v --tb=short
+        run: uv run pytest -m postgres -v --tb=short --alluredir=allure-results
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-postgres
+          path: allure-results
+          if-no-files-found: ignore
 
   e2e:
     name: End-to-end tests
@@ -95,7 +109,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Run end-to-end tests against a real server
-        run: uv run pytest -m e2e -v --tb=short
+        run: uv run pytest -m e2e -v --tb=short --alluredir=allure-results
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-e2e
+          path: allure-results
+          if-no-files-found: ignore
   contract:
     name: OpenAPI contract tests
     runs-on: ubuntu-latest
@@ -111,7 +132,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Check the API against its OpenAPI document
-        run: uv run pytest -m contract -v --tb=short
+        run: uv run pytest -m contract -v --tb=short --alluredir=allure-results
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-contract
+          path: allure-results
+          if-no-files-found: ignore
   property:
     name: Property-based lending tests
     runs-on: ubuntu-latest
@@ -127,4 +155,95 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev
       - name: Check the lending rules against a model
-        run: uv run pytest -m property -v --tb=short
+        run: uv run pytest -m property -v --tb=short --alluredir=allure-results
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-property
+          path: allure-results
+          if-no-files-found: ignore
+  report:
+    name: Allure report
+    needs: [test, postgres, e2e, contract, property]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: allure-report-pages
+      cancel-in-progress: false
+    env:
+      ALLURE_VERSION: "2.46.2"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Download the results of every job
+        uses: actions/download-artifact@v4
+        with:
+          pattern: allure-results-*
+          path: allure-results
+          merge-multiple: true
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install the Allure command line
+        run: |
+          base="https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/${ALLURE_VERSION}"
+          curl -sSfLo allure.zip "${base}/allure-commandline-${ALLURE_VERSION}.zip"
+          echo "$(curl -sSf "${base}/allure-commandline-${ALLURE_VERSION}.zip.sha1")  allure.zip" | sha1sum -c -
+          unzip -q allure.zip
+          echo "$PWD/allure-${ALLURE_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Describe the run
+        run: |
+          cp .github/allure/categories.json allure-results/
+          {
+            echo "Python=3.12"
+            echo "Databases=SQLite (default), PostgreSQL 17 (postgres suite)"
+            echo "Branch=${GITHUB_REF_NAME}"
+            echo "Commit=${GITHUB_SHA}"
+            echo "Run=${GITHUB_RUN_NUMBER}"
+          } > allure-results/environment.properties
+      - name: Load the history of earlier reports
+        if: github.event_name == 'push'
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git clone -q --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" previous-report
+            if [ -d previous-report/history ]; then
+              cp -r previous-report/history allure-results/history
+            fi
+            rm -rf previous-report
+          fi
+      - name: Generate the report
+        run: allure generate allure-results -o allure-report --clean
+      - name: Write the summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          s = json.load(open("allure-report/widgets/summary.json"))["statistic"]
+          print("### Allure report")
+          print("| Passed | Failed | Broken | Skipped | Total |")
+          print("|---|---|---|---|---|")
+          print(f"| {s['passed']} | {s['failed']} | {s['broken']} | {s['skipped']} | {s['total']} |")
+          PY
+      - name: Upload the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: allure-report
+      - name: Publish to GitHub Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan gh-pages-new
+          git rm -rfq --cached .
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name allure-report -exec rm -rf {} +
+          cp -r allure-report/. .
+          rm -rf allure-report
+          touch .nojekyll
+          git add -A
+          git commit -qm "chore: Allure report for ${GITHUB_SHA::7}"
+          git push -f origin gh-pages-new:gh-pages

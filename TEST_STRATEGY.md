@@ -89,7 +89,8 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | 14 | Faster runs | Run everything serial; parallel with `pytest-xdist` | **`-n auto` in CI for the unit, integration and security tests and the coverage run. Local runs and the concurrency suite stay serial** | Measured: 12.1 s serial, 7.5 s with 4 workers, 357 tests, 10 repeated runs and 5 random orders all passed. The concurrency tests use threads and are sensitive to CPU load. Do not combine `-n` with `mutmut` |
 | 15 | Telemetry in tests | Real exporter; off | **Off** (`create_app(configure_telemetry=False)`), but spans and metrics are read back from in-memory recorders | The console exporter's threads cause `ValueError: I/O operation on closed file`. The behaviour is still pinned |
 | 16 | A module-level `app` | Yes; a factory | **`create_app()` factory, engine injected** | Tests pass an in-memory engine, so nothing writes `library.db`, and nothing starts at import |
-| 17 | Performance and fault injection | Now; later | **Later, written down in the roadmap with the open questions** | They need decisions about the API first (for example a `503`), and a load test says little on a shared CI runner |
+| 17 | How results are reported | Console output only; JUnit XML; Allure | **Allure, one merged report from all jobs, published to GitHub Pages with history** | A reader outside the team sees the test levels, the trend and the failure categories without opening a log. The cost: a Java-based CLI in CI (version pinned, checksum verified), and a `gh-pages` branch. The coverage run is left out, so no test is counted twice |
+| 18 | Performance and fault injection | Now; later | **Later, written down in the roadmap with the open questions** | They need decisions about the API first (for example a `503`), and a load test says little on a shared CI runner |
 
 ## 5. How the suites run
 
@@ -101,6 +102,7 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | CI `test` | Unit, integration and security in parallel, concurrency serial, then a coverage run in parallel | Every push and pull request |
 | CI `postgres`, `e2e`, `contract`, `property` | One job per opt-in suite | Every push and pull request |
 | CI lint | Ruff (lint and format) and Bandit | Every push and pull request |
+| CI `report` | Merges the results of all jobs into one Allure report: artifact and run summary every time, GitHub Pages with history on `main` | After the other jobs, also when one of them failed |
 
 Mutation testing is not in CI yet. It is a local gate by agreement (see
 [Mutation testing](TESTING.md#mutation-testing)). Running it on a schedule is a possible next

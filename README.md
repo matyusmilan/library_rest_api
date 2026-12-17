@@ -210,6 +210,9 @@ the tests do not only run the code, they notice when it is changed. For a full d
 every test case, see [TESTING.md](TESTING.md). For the reasoning behind the test levels, see
 [TEST_STRATEGY.md](TEST_STRATEGY.md).
 
+CI builds an [Allure report](TESTING.md#allure-report) from every job and publishes it to GitHub
+Pages on each push to `main`: <https://matyusmilan.github.io/library_rest_api/>.
+
 ## Security analysis
 
 ```bash

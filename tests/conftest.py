@@ -35,6 +35,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         suite = item.path.relative_to(TESTS_ROOT).parts[0]
         if suite in SUITES:
             item.add_marker(getattr(pytest.mark, suite))
+            # Allure's Behaviors tab: one epic, one feature per test level.
+            item.add_marker(pytest.mark.allure_label("Library API", label_type="epic"))
+            item.add_marker(pytest.mark.allure_label(suite.capitalize(), label_type="feature"))
 
 
 @pytest.fixture(scope="session")
