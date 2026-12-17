@@ -11,6 +11,7 @@ would involve. Nothing here is started.
 | 3 | [API versioning](#3-api-versioning) | Small | Yes (every URL) | No |
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
 | 5 | [Performance tests (Locust)](#5-performance-tests-locust) | Medium | No | No |
+| 6 | [Reliability and fault injection](#6-reliability-and-fault-injection) | Medium | Maybe (a new `503` response) | No |
 
 **Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
@@ -147,6 +148,79 @@ steering file.
 - Whether a metrics endpoint (pool size, connections in use) is worth adding later. It is a
   separate feature, not part of this item.
 - Whether one `locustfile.py` with three classes is enough, instead of the `scenarios/` package.
+
+## 6. Reliability and fault injection
+
+**Today:** the tests cover the "clean" errors (validation, `404`, `409`). One test checks that an
+unexpected exception gives a generic `500` problem document
+(`test_unexpected_error_is_a_generic_problem_document`), and one that the API keeps working after
+a failed insert. Nothing simulates a broken database. Three facts matter for the design:
+- **A database failure looks like a programming error.** A lost connection (`OperationalError`)
+  and a timeout both end in the generic `Exception` handler, so the client gets the same `500` as
+  for a bug. It cannot tell whether a retry makes sense.
+- **There are no timeouts or health checks on the engine.** No `pool_pre_ping`, no explicit
+  timeout. SQLite waits 5 s for a lock by default. On PostgreSQL a request waits up to 30 s for a
+  free pooled connection. A slow database therefore holds requests for a long time before any
+  error appears.
+- **A failing `commit` is untested.** Borrowing is an insert plus a conditional `UPDATE` in one
+  transaction, so "the database is unchanged after a failed commit" is the most valuable check.
+
+**Approach**
+- A new `tests/fault/` suite (marker `fault`). The faults are injected without changing the
+  application, with SQLAlchemy events on the test engine or by replacing a function:
+
+  | Fault | How it is simulated | What is checked |
+  |---|---|---|
+  | Connection lost | An event (`before_cursor_execute`) raises `OperationalError`, or `engine.dispose()` between requests | Status, problem document, the next request works |
+  | Slow database | The event sleeps | The answer is late but correct, and the timeout behaviour is as decided below |
+  | Timeout | `OperationalError` with a timeout message, or SQLite `timeout=0` while another connection holds a lock | Same as above |
+  | Failed commit | An event on `commit` raises | Every table is unchanged |
+  | Unexpected exception | A service function is replaced with `monkeypatch` | A generic `500`, nothing leaked |
+  | Server restart under load | A real uvicorn subprocess (next to the `e2e` suite), `SIGTERM` and `SIGKILL` while requests are in flight | The data is consistent and the restarted server answers |
+
+- Every fault is checked on four points:
+  1. **Status code and `application/problem+json`**, with the expected `type`.
+  2. **No leak.** The raw body (`response.text`, not only `detail`) holds no exception text, SQL,
+     table or column name, file path or stack trace. Put a marker such as `SECRET_TABLE_xyz` in
+     the injected error message and assert that it never appears.
+  3. **Consistency.** A snapshot of all tables before and after (the `check()` idea from the
+     property suite), and `available == total - active loans`.
+  4. **Recovery.** With the fault switched off, the next request succeeds, so the pool is not left
+     with broken connections.
+- Where a connection fault needs a pool, use a file-based database through a fixture of its own,
+  like `tests/concurrency/`. The in-memory `StaticPool` engine has a single connection and
+  behaves differently.
+
+**Dilemmas**
+- **`503` or stay with `500`?** A `503` with a `Retry-After` header tells the client that a retry
+  is sensible, and it separates infrastructure faults from bugs. The cost: a new problem type
+  (for example `urn:library:problem:service-unavailable`) is part of the API contract, and the
+  error handler must decide which SQLAlchemy errors count as "unavailable". `IntegrityError` must
+  not, because it is already handled as a business conflict.
+- **Add timeouts and `pool_pre_ping`?** Without them the tests only document a long wait. With
+  them the application behaviour changes, and the values (and the SQLite and PostgreSQL
+  difference) must be chosen and documented.
+- **Test first, then change?** Proposed order: tests that pin down today's behaviour, then the
+  application change (`503`, timeouts), with the tests updated in the same commit.
+- **`SIGKILL` and SQLite.** After a kill, consistency rests on SQLite's own journal, not on our
+  code. The test is still worth showing, but it proves the database, not the application. State
+  this in `TESTING.md`.
+- **Speed and flakiness.** The in-process simulations are fast and deterministic. The restart test
+  is slow and sensitive to timing. Keep it apart and opt-in.
+
+**Proposals**
+- Run the in-process `fault` tests in the default run (they are fast). Keep only the server
+  restart test opt-in, together with `e2e`.
+- Start with SQLite. Run the same scenarios on PostgreSQL later, through the existing `postgres`
+  marker, because the connection errors differ (`SQLITE_BUSY` against `psycopg` errors).
+- Document the new error type in the README error table and in the project steering file, and
+  add the suite to `TESTING.md` and CI.
+
+**Decide:**
+1. `503` with `Retry-After` for database failures, or keep the generic `500`?
+2. Set timeouts and `pool_pre_ping` on the engine? With which values?
+3. Is the `fault` suite part of the default run, with only the restart test opt-in?
+4. SQLite only in the first round, or PostgreSQL as well?
 
 ## Other known gaps
 
