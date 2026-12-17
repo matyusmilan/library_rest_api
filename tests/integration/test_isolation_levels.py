@@ -23,8 +23,7 @@ from app.models import Book
 pytestmark = pytest.mark.postgres
 
 TAKE_LAST_COPY = text(
-    "UPDATE books SET available_copies = available_copies - 1 "
-    "WHERE id = 1 AND available_copies > 0"
+    "UPDATE books SET available_copies = available_copies - 1 WHERE id = 1 AND available_copies > 0"
 )
 
 
