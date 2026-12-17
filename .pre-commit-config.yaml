@@ -1,0 +1,45 @@
+# Install once: uv run pre-commit install
+# Run on everything: uv run pre-commit run --all-files
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+  - repo: local
+    hooks:
+      # Ruff runs from the project environment, so the version is the one in uv.lock.
+      - id: ruff-check
+        name: ruff lint
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: uv-lock-check
+        name: uv.lock is up to date
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      # Everything in the repository is written in English.
+      - id: no-hungarian-text
+        name: no Hungarian text
+        entry: "á|é|í|ó|ö|ő|ú|ü|ű|Á|É|Í|Ó|Ö|Ő|Ú|Ü|Ű"
+        language: pygrep
+        types: [text]
+        exclude: ^\.pre-commit-config\.yaml$
+      # Conventional commits, as the project requires.
+      - id: conventional-commit-message
+        name: conventional commit message
+        entry: '^(feat|fix|chore|test|docs|refactor|style|ci|perf|build)(\(.+\))?!?: .+|^(Merge|Revert|fixup!|squash!) '
+        language: pygrep
+        args: [--negate]
+        stages: [commit-msg]

@@ -101,7 +101,7 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | Local, slow | `uv run mutmut run` (2 to 3 minutes) | After a change in `app/` or its tests, and before and after a test refactoring |
 | CI `test` | Unit, integration and security in parallel, concurrency serial, then a coverage run in parallel | Every push and pull request |
 | CI `postgres`, `e2e`, `contract`, `property` | One job per opt-in suite | Every push and pull request |
-| CI lint | Ruff (lint and format) and Bandit | Every push and pull request |
+| CI lint | Ruff (lint and format), Bandit and the pre-commit hooks (English-only text, `uv.lock` check, YAML and TOML) | Every push and pull request |
 | CI audit | `uv audit`: known vulnerabilities in `uv.lock`. Dependabot proposes the fix as a pull request | Every push and pull request, and weekly |
 | CI `report` | Merges the results of all jobs into one Allure report: artifact and run summary every time, GitHub Pages with history on `main` | After the other jobs, also when one of them failed |
 
@@ -114,7 +114,8 @@ step.
 A change is done when all of this holds:
 1. The default run is green, and so is every opt-in suite the change touches.
 2. Coverage stays at or above 90%. Services, routers, schemas and exceptions stay at 100%.
-3. Ruff, the format check and Bandit are clean.
+3. Ruff, the format check, Bandit and the pre-commit hooks are clean. The hooks run on every
+   commit and again in CI, because `--no-verify` can skip them locally.
 4. The number of surviving mutants did not grow. A survivor is fixed with a test or marked as an
    equivalent mutant, with the reason.
 5. Test names are kept when a test is refactored (compare `pytest --collect-only -q`).

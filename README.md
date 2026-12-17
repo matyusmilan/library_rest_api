@@ -247,6 +247,21 @@ uv run ruff check . --fix
 uv run ruff format .
 ```
 
+### Pre-commit hooks
+
+Install the hooks once, after `uv sync --extra dev`:
+
+```bash
+uv run pre-commit install
+```
+
+On every commit they run Ruff (lint with fix, and format), check that `uv.lock` matches
+`pyproject.toml`, refuse Hungarian text (everything in the repository is English), check YAML and
+TOML, and refuse a commit message that is not in conventional commits format (`feat:`, `fix:`,
+`docs:` and so on). The hooks are quick and never run the tests. CI runs the same hooks on all
+files, so a commit made with `--no-verify` is still caught. To run them by hand on everything:
+`uv run pre-commit run --all-files`.
+
 ## Project structure
 
 ```

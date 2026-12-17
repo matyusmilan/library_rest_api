@@ -27,6 +27,7 @@ dev = [
     "schemathesis>=4.10.2",
     "pytest-xdist>=3.9.0",
     "allure-pytest>=2.16.2",
+    "pre-commit>=4.7.0",
 ]
 
 [tool.ruff]
