@@ -114,9 +114,9 @@ URL from `LIBRARY_DATABASE_URL`, the health endpoints, and flushing the telemetr
 ## 6. Contract tests: stateful mode
 **Stateless part done.** `tests/contract/` (Schemathesis) checks every endpoint against the OpenAPI
 document, see [TESTING.md](TESTING.md).
+**Stateful part done.** OpenAPI `links` (`app/routers/links.py`) let Schemathesis chain create, read,
+borrow, return and delete in one sequence.
 **Still open:**
-- Stateful testing (create, read, borrow, delete in one sequence) needs OpenAPI `links` between
-  the operations. Without them Schemathesis cannot chain the calls.
 - `PATCH /books/available` answers `422`, not `405`, because it matches `/{book_id}`. The contract
   suite switches the `unsupported_method` check off for this reason.
 

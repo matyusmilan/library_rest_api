@@ -590,6 +590,13 @@ Settings and exceptions, each with its reason:
 | The `unsupported_method` check is off | `PATCH /books/available` matches `/{book_id}` and answers `422`, not `405` |
 | `positive_data_acceptance` is off for an empty PATCH body from the "only required properties" scenario | Schemathesis builds `{}` there and ignores `minProperties: 1` |
 
+**Stateful run.** `TestStatefulApi` chains calls (create, read, edit, borrow, return, delete) along the
+OpenAPI `links` declared in `app/routers/links.py`: a created book or borrower feeds its `id` into the
+next operation, and a borrow feeds its `book_id` and `borrower_id` into the return. Every scenario
+starts on empty tables (`setup`), otherwise Hypothesis reports the replay as flaky. A second test,
+`test_every_link_points_to_an_existing_operation`, fails when a link names an operation ID that is not
+in the document, for example after a route rename.
+
 What the first run found, and how it was fixed:
 
 | Finding | Fix |
