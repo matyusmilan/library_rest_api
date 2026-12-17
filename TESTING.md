@@ -1,10 +1,18 @@
 # Test Suite Documentation
 
-This document describes all 316 test cases organised by type and area.
-Run the full suite with:
+The default run has 362 tests: 106 unit, 187 integration, 64 security and 5 concurrency tests.
+Four more suites are opt-in, because they are slower or need more than the default setup:
+
+| Suite | Marker | Tests | Section |
+|---|---|---|---|
+| PostgreSQL | `postgres` | 71 (66 integration and 5 concurrency scenarios, repeated on PostgreSQL) | [PostgreSQL](#postgresql) |
+| Property-based | `property` | 1 state machine | [Property-Based Tests](#property-based-tests--hypothesis) |
+| Contract | `contract` | 3 | [Contract Tests](#contract-tests--schemathesis) |
+| End-to-end | `e2e` | 20 | [End-to-End Tests](#end-to-end-tests--real-server) |
 
 ```bash
-uv run pytest -v
+uv run pytest -v                 # the default run
+uv run pytest -m property -v     # or postgres, contract, e2e
 ```
 
 ---
