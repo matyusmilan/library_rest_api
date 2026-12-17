@@ -69,6 +69,12 @@ ordered by ID, for example `GET /books/available?limit=10&offset=20`. Invalid va
 The loan history is the one exception: it lists the **newest loan first**. A loan with
 `returned_at: null` is still active, and timestamps are UTC (`2026-05-01T10:30:00Z`).
 
+**Trailing slash.** The paths are exactly as listed: the two collection URLs end with a slash
+(`/books/`, `/borrowers/`), the others do not. OpenAPI and RFC 3986 treat `/books` and `/books/`
+as different paths, so the OpenAPI document lists only the form above. The other form is not part
+of the contract. The server answers it with a `307` redirect (it keeps the method and the body), and
+clients should call the documented form directly.
+
 ## Errors
 
 Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with the
