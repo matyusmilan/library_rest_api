@@ -13,12 +13,6 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-from app.database import Base, get_db
-from app.main import create_app
 
 ROUNDS = 15
 WORKERS = 8
@@ -28,41 +22,10 @@ WORKERS = 8
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(params=["sqlite", pytest.param("postgresql", marks=pytest.mark.postgres)])
-def engine(request, tmp_path):
-    """The same scenarios run on both backends, so their differences are visible."""
-    if request.param == "sqlite":
-        engine = create_engine(
-            f"sqlite:///{tmp_path / 'concurrency.db'}", connect_args={"check_same_thread": False}
-        )
-    else:
-        engine = create_engine(request.getfixturevalue("postgres_url"), pool_size=WORKERS)
-    yield engine
-    Base.metadata.drop_all(bind=engine)
-    engine.dispose()
-
-
 @pytest.fixture
-def file_client(engine):
-    sessions = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-    def get_test_db():
-        db = sessions()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app = create_app(configure_telemetry=False, db_engine=engine)
-    app.dependency_overrides[get_db] = get_test_db
-    with TestClient(app) as client:
-        yield client
-
-
-@pytest.fixture
-def client(file_client):
-    """Override the shared `client` so book_client, make_book, lend... use the file database."""
-    return file_client
+def client(backend_client):
+    """Run every scenario on both backends, so their differences are visible."""
+    return backend_client
 
 
 def _run_together(calls):

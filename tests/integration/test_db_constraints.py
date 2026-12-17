@@ -4,28 +4,24 @@ Database-level guarantees.
 The service layer relies on these as the last line of defence: the CHECK
 constraint keeps copy counts consistent and the partial unique index enforces
 "one active loan per borrower and title" even under concurrent requests.
-Tests talk to a real in-memory SQLite database, bypassing the service layer.
+Tests talk to a real database (SQLite and PostgreSQL), bypassing the service layer.
 """
 
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models import Book, Borrower, Loan
 
 
 @pytest.fixture
-def db_session():
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    Base.metadata.create_all(engine)
-    with Session(engine) as session:
+def db_session(database_engine):
+    """A session on SQLite and on PostgreSQL: the constraints must hold on both."""
+    Base.metadata.create_all(database_engine)
+    with Session(database_engine) as session:
         yield session
 
 

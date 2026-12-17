@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -59,6 +59,42 @@ def postgres_url() -> Generator[str, None, None]:
         yield container.get_connection_url()
     finally:
         container.stop()
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgresql", marks=pytest.mark.postgres)])
+def database_engine(request, tmp_path) -> Generator[Engine, None, None]:
+    """An engine on a real database; a test that uses it runs on SQLite and on PostgreSQL.
+
+    SQLite is file-based so several connections and threads can share it. The tables are
+    dropped afterwards, which also cleans the PostgreSQL server for the next test.
+    """
+    if request.param == "sqlite":
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'library.db'}", connect_args={"check_same_thread": False}
+        )
+    else:
+        engine = create_engine(request.getfixturevalue("postgres_url"), pool_size=10)
+    yield engine
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def backend_client(database_engine: Engine) -> Generator[TestClient, None, None]:
+    """A TestClient on `database_engine`. A module opts in by overriding `client` with it."""
+    sessions = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
+
+    def get_test_db():
+        db = sessions()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = create_app(configure_telemetry=False, db_engine=database_engine)
+    app.dependency_overrides[get_db] = get_test_db
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 @pytest.fixture

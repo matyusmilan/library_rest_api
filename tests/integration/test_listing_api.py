@@ -11,6 +11,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+
+@pytest.fixture
+def client(backend_client):
+    """Run the listing and paging tests on SQLite and on PostgreSQL."""
+    return backend_client
+
+
 # The two book lists, named by the BookClient method that calls them.
 BOOK_LISTS = [
     pytest.param("list_books", id="/books/"),
@@ -99,6 +106,23 @@ def test_limit_and_offset_select_a_page_in_id_order(book_client, make_book, list
     assert _ids(list_books(limit=2)) == created[:2]
     assert _ids(list_books(limit=2, offset=2)) == created[2:4]
     assert _ids(list_books(limit=2, offset=4)) == created[4:]
+
+
+def test_updated_rows_keep_their_place_in_id_order(book_client, make_book, make_borrower, lend):
+    """PostgreSQL moves an updated row physically, so only ORDER BY keeps the order stable."""
+    created = [make_book(total_copies=2) for _ in range(4)]
+    for book in created[:2]:
+        lend(book, make_borrower())
+    assert _ids(book_client.list_books()) == [book["id"] for book in created]
+
+
+def test_a_book_added_between_two_pages_causes_no_duplicate_and_no_gap(book_client, make_book):
+    created = [make_book()["id"] for _ in range(4)]
+    first_page = _ids(book_client.list_books(limit=2))
+    created.append(make_book()["id"])  # a new row sorts last, so it cannot shift earlier pages
+    second_page = _ids(book_client.list_books(limit=2, offset=2))
+    third_page = _ids(book_client.list_books(limit=2, offset=4))
+    assert first_page + second_page + third_page == created
 
 
 @pytest.mark.parametrize("list_method", BOOK_LISTS)
