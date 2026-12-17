@@ -194,7 +194,7 @@ otherwise return them naive, so the API would show an ambiguous time.
 
 ### Database Dependency (`tests/unit/test_database.py`)
 
-Integration tests override `get_db`, so these are the only tests that run the real dependency.
+`get_db` takes the session factory from the running app; these tests call it with a stand-in request.
 
 | Test | What it verifies |
 |---|---|
@@ -312,6 +312,7 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_unknown_route_is_a_problem_document` | `GET /nope` | `404`, `type` `about:blank`, `title` `Not Found` |
 | `test_method_not_allowed_keeps_the_allow_header` | `DELETE /borrowers/` | `405` problem document, and the `Allow` header is kept |
 | `test_writing_to_the_available_list_is_405_not_a_book_id_error` | `PATCH` and `DELETE /books/available` | `405`, `Allow: GET`, not the `422` of the `/{book_id}` route |
+| `test_requests_use_the_engine_given_to_create_app` (`test_app_engine.py`) | `create_app(db_engine=...)` with no `get_db` override, then `POST /books/` | The row lands in that engine |
 | `test_unexpected_error_is_a_generic_problem_document` | the session dependency raises | `500`, generic `detail`, the exception text is not exposed |
 | `test_status_member_matches_the_http_status` | four different errors | `status` in the body equals the HTTP status |
 | `test_openapi_documents_the_validation_problem_not_the_old_default` | `GET /openapi.json` | The `422` response is documented as `application/problem+json` only |

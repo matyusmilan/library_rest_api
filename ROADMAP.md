@@ -103,11 +103,6 @@ data surviving a restart, graceful shutdown and the telemetry flush. It has its 
 described in [TESTING.md](TESTING.md). Writing it led to three application changes: the database
 URL from `LIBRARY_DATABASE_URL`, the health endpoints, and flushing the telemetry on shutdown.
 
-**Still open, found on the way:**
-- `create_app(db_engine=...)` creates the tables on the engine it is given, but requests still
-  use the module-level engine unless `get_db` is overridden. The test fixtures always override
-  it, which hides this. `get_db` should take its engine from the app.
-
 ## Other known gaps
 
 None of these is urgent. Each is a real limit, found while building this.
