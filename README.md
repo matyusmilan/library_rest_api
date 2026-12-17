@@ -222,6 +222,12 @@ uv run bandit -r app/ -c pyproject.toml
 
 Bandit scans the `app/` directory for common security issues (hardcoded credentials, insecure functions, SQL injection patterns, etc.). It runs automatically in CI on every push and PR.
 
+The locked dependencies are checked for known vulnerabilities with `uv audit` (experimental in uv). It runs in CI on every push and PR, and every Monday, because a new advisory can appear without a change in the code. Dependabot opens a pull request when a newer version of a dependency or a GitHub Action exists.
+
+```bash
+uv audit
+```
+
 The tests also include a dedicated security suite (`tests/security/test_input_validation.py`) covering:
 - Input boundary validation (min/max length, field constraints)
 - ISBN format validation (ISBN-10 and ISBN-13)

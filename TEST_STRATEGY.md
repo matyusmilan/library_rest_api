@@ -102,6 +102,7 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | CI `test` | Unit, integration and security in parallel, concurrency serial, then a coverage run in parallel | Every push and pull request |
 | CI `postgres`, `e2e`, `contract`, `property` | One job per opt-in suite | Every push and pull request |
 | CI lint | Ruff (lint and format) and Bandit | Every push and pull request |
+| CI audit | `uv audit`: known vulnerabilities in `uv.lock`. Dependabot proposes the fix as a pull request | Every push and pull request, and weekly |
 | CI `report` | Merges the results of all jobs into one Allure report: artifact and run summary every time, GitHub Pages with history on `main` | After the other jobs, also when one of them failed |
 
 Mutation testing is not in CI yet. It is a local gate by agreement (see
