@@ -10,6 +10,7 @@ would involve. Nothing here is started.
 | 2 | [Due dates and late returns](#2-due-dates-and-late-returns) | Medium | No (new fields) | Yes |
 | 3 | [API versioning](#3-api-versioning) | Small | Yes (every URL) | No |
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
+| 5 | [Performance tests (Locust)](#5-performance-tests-locust) | Medium | No | No |
 
 **Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
@@ -93,6 +94,59 @@ built from the route names, so they pick up the prefix by themselves.
 a check that a member cannot read or change another member's loans. Keep the Bandit job.
 
 **Decide:** where users and passwords live, and whether sign-up is open or librarian-only.
+
+## 5. Performance tests (Locust)
+
+**Today:** the tests show that the lending rules hold, but nothing measures speed. The
+concurrency and property suites check races on a small scale, not under sustained load with many
+users. This item is independent of 1 to 4 and can be done at any time.
+
+**Approach**
+- A small `performance/` directory next to `tests/`, outside the default pytest run:
+  `locustfile.py`, a `scenarios/` package (`browse_books.py`, `borrow_return.py`,
+  `mixed_workload.py`) and a `README.md`. It must not import from `app`, like `tests/support/`.
+- Three scenarios, each runnable alone: **browse** (list books, a borrower's loan history),
+  **borrow/return**, and **mixed** (reads and writes in a configurable ratio, for example 80/20).
+  The mixed one uses a small hot set of titles (for example 5 titles with 2 or 3 copies) so many
+  users compete for the same copies.
+- A real uvicorn server, like the `e2e` suite. Test data is created through the API in
+  `test_start`. Every virtual user has its own `borrower_id`, so "already holds a copy" only
+  appears on purpose.
+- Measure requests per second, p50, p95 and p99 latency, error rate and the number of concurrent
+  users. Locust cannot see connections, so connection behaviour is observed indirectly: 5xx
+  responses, latency as the user count grows (a pool running dry shows as a sudden jump), and on
+  PostgreSQL a `pg_stat_activity` query after the run.
+- **Count outcomes in three groups** with `catch_response`: success (2xx), an expected business
+  refusal (404 and 409, counted separately) and a real failure (5xx, timeout, network error).
+  Only the last group is the error rate. Otherwise contention on the hot titles would look like
+  errors.
+- **Check the invariants after the run** (`test_stop`, through the API): `0 <= available_copies
+  <= total_copies` for every book, `available == total - active loans`, no borrower holds two
+  copies of a title, and the client-side count (successful borrows minus successful returns)
+  matches the copies on loan. A violation makes Locust exit with a non-zero code.
+- Run it first against file-based SQLite (a single writer, so `database is locked` errors and
+  latency jumps are expected under write load). PostgreSQL is a second mode, where pool exhaustion
+  (5 connections plus 10 overflow, 30 s timeout) can be seen.
+- Add Locust as a separate optional dependency group (`perf`), because it pulls in gevent and
+  should not slow down the `dev` install or the normal CI jobs.
+
+**CI:** a separate workflow started by hand (`workflow_dispatch`), with a short, light run. The
+HTML report is kept as an artifact. The gate is the invariant check and the absence of 5xx
+responses, not a latency threshold, because a shared runner is too noisy and the load generator
+and the server share the same CPU.
+
+**Documentation:** `performance/README.md` records the measuring environment (machine, cores,
+database, number of workers), because the numbers only compare against each other. Add a short
+link in `README.md`, a section in `TESTING.md`, and the commands and layout in the project
+steering file.
+
+**Decide:**
+- Whether the OTel console exporter stays on during a run. It writes to the console and distorts
+  latency. Switching it off may need a small environment switch in `asgi.py`. The alternative is
+  to leave it on and document its effect.
+- Whether a metrics endpoint (pool size, connections in use) is worth adding later. It is a
+  separate feature, not part of this item.
+- Whether one `locustfile.py` with three classes is enough, instead of the `scenarios/` package.
 
 ## Other known gaps
 
