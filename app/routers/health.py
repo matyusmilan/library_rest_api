@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.schemas.health import HealthResponse
+from app.schemas.problem import UNAVAILABLE_PROBLEM_RESPONSE
 from app.services import health_service
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -16,7 +17,7 @@ def get_liveness() -> HealthResponse:
 
 @router.get(
     "/ready",
-    responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "The database is unreachable"}},
+    responses={status.HTTP_503_SERVICE_UNAVAILABLE: UNAVAILABLE_PROBLEM_RESPONSE},
 )
 def get_readiness(db: Session = Depends(get_db)) -> HealthResponse:
     try:

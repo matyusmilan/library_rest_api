@@ -294,3 +294,56 @@ def test_duplicate_json_key_last_value_wins(client):
     )
     assert response.status_code == 201
     assert response.json()["title"] == "last"
+
+
+# ---------------------------------------------------------------------------
+# Identifier bounds: an ID the database cannot hold must not reach it
+# ---------------------------------------------------------------------------
+MAX_SAFE_INTEGER = 2**53 - 1
+
+
+@pytest.mark.parametrize("book_id", [0, -1, MAX_SAFE_INTEGER + 1, 2**63])
+def test_book_id_outside_the_valid_range_returns_422(book_client, book_id: int):
+    assert book_client.get_book(book_id).status_code == 422
+    assert book_client.update_book(book_id, {"title": "x"}).status_code == 422
+    assert book_client.delete_book(book_id).status_code == 422
+    assert book_client.borrow_book(book_id, 1).status_code == 422
+    assert book_client.return_book(book_id, 1).status_code == 422
+
+
+@pytest.mark.parametrize("borrower_id", [0, -1, MAX_SAFE_INTEGER + 1, 2**63])
+def test_borrower_id_outside_the_valid_range_returns_422(borrower_client, borrower_id: int):
+    assert borrower_client.get_borrower(borrower_id).status_code == 422
+    assert borrower_client.update_borrower(borrower_id, {"name": "x"}).status_code == 422
+    assert borrower_client.delete_borrower(borrower_id).status_code == 422
+    assert borrower_client.list_borrowed_books(borrower_id).status_code == 422
+    assert borrower_client.list_loans(borrower_id).status_code == 422
+
+
+def test_largest_valid_id_is_looked_up_and_not_found(book_client):
+    assert book_client.get_book(MAX_SAFE_INTEGER).status_code == 404
+
+
+def test_loan_request_borrower_id_above_the_maximum_returns_422(book_client, make_book):
+    book = make_book()
+    assert book_client.borrow_book(book["id"], MAX_SAFE_INTEGER + 1).status_code == 422
+
+
+def test_offset_above_the_maximum_returns_422(book_client):
+    assert book_client.list_books(offset=MAX_SAFE_INTEGER + 1).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# PATCH bodies: unknown fields are rejected, not silently ignored
+# ---------------------------------------------------------------------------
+def test_patch_book_with_an_unknown_field_returns_422(book_client, make_book):
+    book = make_book()
+    response = book_client.update_book(book["id"], {"title": "New", "titel": "typo"})
+    assert response.status_code == 422
+    assert book_client.get_book(book["id"]).json()["title"] == book["title"]
+
+
+def test_patch_borrower_with_an_unknown_field_returns_422(borrower_client, make_borrower):
+    borrower = make_borrower()
+    response = borrower_client.update_borrower(borrower["id"], {"name": "New", "nmae": "typo"})
+    assert response.status_code == 422

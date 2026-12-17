@@ -3,9 +3,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.routers.pagination import Pagination, pagination
+from app.routers.path_parameters import BorrowerId
 from app.schemas.book import BookResponse
 from app.schemas.borrower import BorrowerCreate, BorrowerResponse, BorrowerUpdate
 from app.schemas.loan import LoanResponse
+from app.schemas.problem import CONFLICT_PROBLEM_RESPONSE, NOT_FOUND_PROBLEM_RESPONSE
 from app.services import borrower_service, loan_service
 
 router = APIRouter(prefix="/borrowers", tags=["borrowers"])
@@ -24,6 +26,7 @@ def list_borrowers(
     response_model=BorrowerResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new borrower",
+    responses={409: CONFLICT_PROBLEM_RESPONSE},
 )
 def create_borrower(
     data: BorrowerCreate, request: Request, response: Response, db: Session = Depends(get_db)
@@ -43,15 +46,21 @@ def create_borrower(
     "/{borrower_id}",
     response_model=BorrowerResponse,
     summary="Get a borrower by ID",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE},
 )
-def get_borrower(borrower_id: int, db: Session = Depends(get_db)) -> BorrowerResponse:
+def get_borrower(borrower_id: BorrowerId, db: Session = Depends(get_db)) -> BorrowerResponse:
     """Return the details of a specific borrower. Returns 404 if not found."""
     return borrower_service.get_borrower(db, borrower_id)
 
 
-@router.patch("/{borrower_id}", response_model=BorrowerResponse, summary="Update a borrower")
+@router.patch(
+    "/{borrower_id}",
+    response_model=BorrowerResponse,
+    summary="Update a borrower",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
+)
 def update_borrower(
-    borrower_id: int, data: BorrowerUpdate, db: Session = Depends(get_db)
+    borrower_id: BorrowerId, data: BorrowerUpdate, db: Session = Depends(get_db)
 ) -> BorrowerResponse:
     """Change the fields that are sent; the others stay as they are.
 
@@ -61,9 +70,12 @@ def update_borrower(
 
 
 @router.delete(
-    "/{borrower_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a borrower"
+    "/{borrower_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a borrower",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
 )
-def delete_borrower(borrower_id: int, db: Session = Depends(get_db)) -> None:
+def delete_borrower(borrower_id: BorrowerId, db: Session = Depends(get_db)) -> None:
     """Delete a borrower together with their returned-loan history.
 
     Returns 404 if the borrower does not exist, and 409 while they hold a borrowed book.
@@ -75,9 +87,10 @@ def delete_borrower(borrower_id: int, db: Session = Depends(get_db)) -> None:
     "/{borrower_id}/loans",
     response_model=list[LoanResponse],
     summary="List a borrower's loan history",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE},
 )
 def list_borrower_loans(
-    borrower_id: int, page: Pagination = Depends(pagination), db: Session = Depends(get_db)
+    borrower_id: BorrowerId, page: Pagination = Depends(pagination), db: Session = Depends(get_db)
 ) -> list[LoanResponse]:
     """Return every loan of the borrower, active and returned, newest first.
 
@@ -90,8 +103,11 @@ def list_borrower_loans(
     "/{borrower_id}/books",
     response_model=list[BookResponse],
     summary="List books borrowed by a borrower",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE},
 )
-def get_borrowed_books(borrower_id: int, db: Session = Depends(get_db)) -> list[BookResponse]:
+def get_borrowed_books(
+    borrower_id: BorrowerId, db: Session = Depends(get_db)
+) -> list[BookResponse]:
     """Return all books currently borrowed by the given borrower.
 
     Returns 404 if borrower not found.

@@ -3,6 +3,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from app.schemas.identifiers import MAX_SAFE_INTEGER
 from app.schemas.patch import PartialUpdate
 
 # Applied after stripping hyphens and spaces, so "0-306-40615-2" and "0306406152" both pass.
@@ -24,7 +25,13 @@ def _validate_isbn(value: str) -> str:
 # Field rules shared by BookCreate and BookUpdate.
 Title = Annotated[str, Field(min_length=1, max_length=255)]
 Author = Annotated[str, Field(min_length=1, max_length=255)]
-Isbn = Annotated[str, AfterValidator(_validate_isbn)]
+# Only documents the rule in OpenAPI; `_validate_isbn` enforces it.
+_ISBN_OPENAPI_PATTERN = r"^[- ]*(?:97[89](?:[- ]*[0-9]){10}|(?:[0-9][- ]*){9}[0-9X])[- ]*$"
+Isbn = Annotated[
+    str,
+    AfterValidator(_validate_isbn),
+    Field(json_schema_extra={"pattern": _ISBN_OPENAPI_PATTERN}),
+]
 TotalCopies = Annotated[int, Field(ge=1, le=1000)]
 
 
@@ -62,4 +69,4 @@ class BookResponse(BaseModel):
 class LoanRequest(BaseModel):
     """Request body identifying the borrower for a borrow or return."""
 
-    borrower_id: int = Field(..., gt=0, examples=[1])
+    borrower_id: int = Field(..., gt=0, le=MAX_SAFE_INTEGER, examples=[1])

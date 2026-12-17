@@ -64,3 +64,56 @@ def test_openapi_info_names_the_service(client):
 
 def test_openapi_version_matches_the_project_version(client):
     assert _openapi(client)["info"]["version"] == _project_version()
+
+
+PROBLEM_JSON = "application/problem+json"
+DOCUMENTED_ERRORS = {
+    ("GET", "/books/{book_id}"): {"404"},
+    ("POST", "/books/"): {"409"},
+    ("PATCH", "/books/{book_id}"): {"404", "409"},
+    ("DELETE", "/books/{book_id}"): {"404", "409"},
+    ("POST", "/books/{book_id}/borrow"): {"404", "409"},
+    ("POST", "/books/{book_id}/return"): {"404"},
+    ("POST", "/borrowers/"): {"409"},
+    ("GET", "/borrowers/{borrower_id}"): {"404"},
+    ("PATCH", "/borrowers/{borrower_id}"): {"404", "409"},
+    ("DELETE", "/borrowers/{borrower_id}"): {"404", "409"},
+    ("GET", "/borrowers/{borrower_id}/books"): {"404"},
+    ("GET", "/borrowers/{borrower_id}/loans"): {"404"},
+}
+
+
+def test_openapi_documents_the_business_errors_of_each_endpoint(client):
+    paths = _openapi(client)["paths"]
+    for (method, path), codes in DOCUMENTED_ERRORS.items():
+        assert codes <= set(paths[path][method.lower()]["responses"]), (method, path)
+
+
+def test_openapi_documents_every_error_as_a_problem_document(client):
+    paths = _openapi(client)["paths"]
+    for path, item in paths.items():
+        for method, operation in item.items():
+            for code, response in operation["responses"].items():
+                if code.startswith(("4", "5")):
+                    assert list(response["content"]) == [PROBLEM_JSON], (method, path, code)
+
+
+def test_openapi_documents_a_patch_body_as_non_null_with_at_least_one_field(client):
+    schema = _openapi(client)["components"]["schemas"]["BookUpdate"]
+    assert schema["minProperties"] == 1
+    assert schema["additionalProperties"] is False
+    assert all(
+        "anyOf" not in prop and "default" not in prop for prop in schema["properties"].values()
+    )
+
+
+def test_openapi_documents_the_isbn_pattern(client):
+    isbn = _openapi(client)["components"]["schemas"]["BookCreate"]["properties"]["isbn"]
+    assert "pattern" in isbn
+
+
+def test_openapi_documents_the_unparsable_body_and_validation_errors_on_every_endpoint(client):
+    paths = _openapi(client)["paths"]
+    for path, item in paths.items():
+        for method, operation in item.items():
+            assert {"400", "422"} <= set(operation["responses"]), (method, path)

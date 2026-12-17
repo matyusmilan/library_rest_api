@@ -3,7 +3,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.routers.pagination import Pagination, pagination
+from app.routers.path_parameters import BookId
 from app.schemas.book import BookCreate, BookResponse, BookUpdate, LoanRequest
+from app.schemas.problem import CONFLICT_PROBLEM_RESPONSE, NOT_FOUND_PROBLEM_RESPONSE
 from app.services import book_service, loan_service
 
 router = APIRouter(prefix="/books", tags=["books"])
@@ -31,8 +33,13 @@ def list_available_books(
     return book_service.list_available_books(db, page.limit, page.offset)
 
 
-@router.get("/{book_id}", response_model=BookResponse, summary="Get a book by ID")
-def get_book(book_id: int, db: Session = Depends(get_db)) -> BookResponse:
+@router.get(
+    "/{book_id}",
+    response_model=BookResponse,
+    summary="Get a book by ID",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE},
+)
+def get_book(book_id: BookId, db: Session = Depends(get_db)) -> BookResponse:
     """Return a single book. Returns 404 if it does not exist."""
     return book_service.get_book(db, book_id)
 
@@ -42,6 +49,7 @@ def get_book(book_id: int, db: Session = Depends(get_db)) -> BookResponse:
     response_model=BookResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Add a new book",
+    responses={409: CONFLICT_PROBLEM_RESPONSE},
 )
 def create_book(
     data: BookCreate, request: Request, response: Response, db: Session = Depends(get_db)
@@ -55,8 +63,13 @@ def create_book(
     return book
 
 
-@router.patch("/{book_id}", response_model=BookResponse, summary="Update a book")
-def update_book(book_id: int, data: BookUpdate, db: Session = Depends(get_db)) -> BookResponse:
+@router.patch(
+    "/{book_id}",
+    response_model=BookResponse,
+    summary="Update a book",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
+)
+def update_book(book_id: BookId, data: BookUpdate, db: Session = Depends(get_db)) -> BookResponse:
     """Change the fields that are sent; the others stay as they are.
 
     Returns 404 if the book does not exist. Returns 409 if the ISBN belongs to another
@@ -65,8 +78,13 @@ def update_book(book_id: int, data: BookUpdate, db: Session = Depends(get_db)) -
     return book_service.update_book(db, book_id, data)
 
 
-@router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a book")
-def delete_book(book_id: int, db: Session = Depends(get_db)) -> None:
+@router.delete(
+    "/{book_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a book",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
+)
+def delete_book(book_id: BookId, db: Session = Depends(get_db)) -> None:
     """Delete a book together with its returned-loan history.
 
     Returns 404 if the book does not exist, and 409 while any copy is on loan.
@@ -78,8 +96,9 @@ def delete_book(book_id: int, db: Session = Depends(get_db)) -> None:
     "/{book_id}/borrow",
     response_model=BookResponse,
     summary="Borrow a book",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
 )
-def borrow_book(book_id: int, body: LoanRequest, db: Session = Depends(get_db)) -> BookResponse:
+def borrow_book(book_id: BookId, body: LoanRequest, db: Session = Depends(get_db)) -> BookResponse:
     """
     Lend one copy of the book to the borrower.
 
@@ -93,8 +112,9 @@ def borrow_book(book_id: int, body: LoanRequest, db: Session = Depends(get_db)) 
     "/{book_id}/return",
     response_model=BookResponse,
     summary="Return a borrowed book",
+    responses={404: NOT_FOUND_PROBLEM_RESPONSE},
 )
-def return_book(book_id: int, body: LoanRequest, db: Session = Depends(get_db)) -> BookResponse:
+def return_book(book_id: BookId, body: LoanRequest, db: Session = Depends(get_db)) -> BookResponse:
     """
     Take back the borrower's copy and make it available again.
 

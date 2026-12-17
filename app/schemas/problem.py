@@ -26,3 +26,16 @@ VALIDATION_PROBLEM_RESPONSE = {
     "description": "Validation problem",
     "content": {PROBLEM_MEDIA_TYPE: {"schema": ValidationProblemDetails.model_json_schema()}},
 }
+
+
+def problem_response(description: str) -> dict[str, Any]:
+    return {
+        "description": description,
+        "content": {PROBLEM_MEDIA_TYPE: {"schema": ProblemDetails.model_json_schema()}},
+    }
+
+
+BAD_REQUEST_PROBLEM_RESPONSE = problem_response("The request body could not be parsed")
+NOT_FOUND_PROBLEM_RESPONSE = problem_response("The book, borrower or loan does not exist")
+CONFLICT_PROBLEM_RESPONSE = problem_response("The request conflicts with the current state")
+UNAVAILABLE_PROBLEM_RESPONSE = problem_response("The database is unreachable")

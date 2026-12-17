@@ -49,3 +49,21 @@ def test_borrower_update_rejects_a_null_field(field):
 def test_borrower_update_applies_the_same_field_rules_as_create(body):
     with pytest.raises(ValidationError):
         BorrowerUpdate(**body)
+
+
+def test_book_update_json_schema_documents_non_null_fields_without_defaults():
+    schema = BookUpdate.model_json_schema()
+    assert schema["minProperties"] == 1
+    assert schema["properties"]["title"] == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "title": "Title",
+    }
+    assert schema["properties"]["total_copies"]["type"] == "integer"
+
+
+def test_borrower_update_json_schema_documents_non_null_fields_without_defaults():
+    properties = BorrowerUpdate.model_json_schema()["properties"]
+    assert all("anyOf" not in prop and "default" not in prop for prop in properties.values())
+    assert properties["name"]["type"] == "string"
