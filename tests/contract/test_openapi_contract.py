@@ -70,3 +70,47 @@ def test_api_follows_its_openapi_contract(case):
     if _is_empty_patch_body_from_required_only_scenario(case):
         excluded_checks.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded_checks)
+
+
+def test_every_link_points_to_an_existing_operation(api_schema):
+    document = api_schema.raw_schema
+    operation_ids = {
+        operation["operationId"]
+        for path_item in document["paths"].values()
+        for operation in path_item.values()
+    }
+    linked_ids = {
+        link["operationId"]
+        for path_item in document["paths"].values()
+        for operation in path_item.values()
+        for response in operation["responses"].values()
+        for link in response.get("links", {}).values()
+    }
+    assert linked_ids
+    assert linked_ids <= operation_ids
+
+
+def _build_state_machine():
+    app = _build_app()
+    state_schema = schemathesis.openapi.from_asgi("/openapi.json", app)
+    state_schema.config.generation.allow_extra_parameters = False
+
+    class StatefulApi(state_schema.as_state_machine()):
+        def setup(self):
+            # Every scenario starts on empty tables, otherwise a replay sees earlier data
+            # and Hypothesis reports the run as flaky.
+            with app.state.engine.begin() as connection:
+                for table in reversed(Base.metadata.sorted_tables):
+                    connection.execute(table.delete())
+
+    return StatefulApi
+
+
+TestStatefulApi = _build_state_machine().TestCase
+TestStatefulApi.settings = settings(
+    max_examples=25,
+    stateful_step_count=6,
+    derandomize=True,
+    deadline=None,
+    suppress_health_check=list(HealthCheck),
+)
