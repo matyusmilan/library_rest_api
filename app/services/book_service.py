@@ -15,7 +15,8 @@ from app.schemas.book import BookCreate, BookUpdate
 
 def _page(query: Query[Book], limit: int, offset: int) -> list[Book]:
     # Ordering by id keeps pages stable between requests.
-    # Without order_by SQLite returns rowid order anyway, so no test can catch its removal here.
+    # Without order_by SQLite returns rowid order anyway, so only the PostgreSQL run catches its
+    # removal (test_updated_rows_keep_their_place_in_id_order); mutmut runs on SQLite only.
     # It is still needed: other databases (PostgreSQL) give no order without it.
     ordered = query.order_by(Book.id)  # pragma: no mutate
     return ordered.limit(limit).offset(offset).all()

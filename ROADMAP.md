@@ -129,13 +129,18 @@ None of these is urgent. Each is a real limit, found while building this.
 - **Telemetry is console-only.** Production needs an OTLP exporter chosen from the standard
   `OTEL_EXPORTER_OTLP_*` environment variables, more metrics (returns, active loans), and log
   lines that carry the trace id. `configure_otel()` has no test by design.
-- **Paging order is not tested.** Removing `order_by(...id)` from the list queries breaks no
-  test, because SQLite returns rowid order for a full scan anyway. Mutation testing found this,
-  and the line is marked as an equivalent mutant on SQLite. On another database the order would
-  be undefined without it, so a test run on PostgreSQL would be needed to pin it.
-- **SQLite only.** PostgreSQL supports the conditional `UPDATE` and the partial unique index, and
-  the foreign-key pragma is already guarded to SQLite. It would need a database service in CI,
-  and would make the concurrency tests stricter, because it takes real row locks.
+- **Paging order is pinned only on PostgreSQL.** Removing `order_by(...id)` from the list queries
+  breaks no SQLite test, because SQLite returns rowid order for a full scan anyway, so `mutmut`
+  (SQLite only) counts it as an equivalent mutant. The PostgreSQL run does catch it.
+- **PostgreSQL is tested, not yet the default.** The constraint, listing, transaction,
+  concurrency and isolation tests run on both databases (`-m postgres`, and a CI job).
+  `LIBRARY_DATABASE_URL` already accepts a PostgreSQL URL, but `psycopg` is only a dev
+  dependency and there are no migrations (see 1). The service unit tests and `mutmut` still
+  run on SQLite only.
+- **No retry on serialization errors.** Under `REPEATABLE READ` or `SERIALIZABLE` PostgreSQL
+  fails a conflicting write with SQLSTATE 40001, which would become a `500`. The default
+  `READ COMMITTED` does not, and the application relies on it. Changing the isolation level
+  would need a retry (see `tests/integration/test_isolation_levels.py`).
 - **Unit tests of the services mock the database session.** They check the order of calls, not
   the behaviour, so they break when the code is reorganised. The integration and concurrency
   tests carry the real guarantees. Running the service tests against in-memory SQLite would be

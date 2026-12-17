@@ -392,7 +392,7 @@ be set only once per process and pytest may run more than once in one process.
 ### Concurrency (`tests/concurrency/test_concurrency.py`)
 
 Every other integration test shares one in-memory connection, so a race cannot show up there.
-These tests use a **file-based SQLite database, several connections and real threads**, and
+These tests use a **file-based SQLite database or PostgreSQL, several connections and real threads**, and
 repeat each scenario for many rounds. A race cannot be ruled out by a test, only caught with
 high probability. To check that they do catch one, the conditional `UPDATE` in `borrow_book`
 was temporarily replaced with a read-check-write version: 8 borrowers then got 3 copies and the
@@ -431,8 +431,8 @@ at a time, a return frees exactly one copy, and
 
 ### Database constraints (`tests/integration/test_db_constraints.py`)
 
-These talk to an in-memory SQLite database directly. The service layer relies on
-them as the last line of defence under concurrent requests.
+These talk to a real database directly, on SQLite and on PostgreSQL (see "PostgreSQL" below).
+The service layer relies on them as the last line of defence under concurrent requests.
 
 | Test | What it verifies |
 |---|---|
@@ -443,6 +443,52 @@ them as the last line of defence under concurrent requests.
 | `test_same_borrower_may_hold_different_books` | The index does not block other titles |
 | `test_borrower_may_borrow_again_once_the_previous_loan_is_returned` | Returned loans are outside the index |
 | `test_loan_must_reference_an_existing_book_and_borrower` | Foreign keys are enforced: an unknown book or borrower is rejected (`PRAGMA foreign_keys=ON` is set in `app/database.py`) |
+
+---
+
+## PostgreSQL
+
+SQLite is fast, but it is not PostgreSQL, and the difference matters most for transactions and
+concurrency. The fixture `database_engine` (`tests/conftest.py`) runs a test on **both**
+databases, so the same code produces both results and no test is copied. Modules opt in by
+overriding `client` with `backend_client`: `test_concurrency.py`, `test_listing_api.py`,
+`test_transactions.py`; `test_db_constraints.py` uses `database_engine` directly.
+
+| Run | Command | Server |
+|---|---|---|
+| Default (SQLite only) | `uv run pytest` | none |
+| PostgreSQL | `uv run pytest -m postgres` | Testcontainers starts `postgres:17` (needs Docker). If `LIBRARY_TEST_POSTGRES_URL` is set, that server is used instead; CI does this with a service container. Without either, the tests skip. |
+
+The `postgres` tests are left out of the default run and of `mutmut`, because they are slower.
+Each test drops its tables afterwards, so one server serves the whole run.
+
+### What differs between the two databases
+
+| Area | SQLite | PostgreSQL | Consequence |
+|---|---|---|---|
+| Delete racing with a borrow | Writers are serialized, so the `DELETE ... NOT EXISTS` always sees the loan | READ COMMITTED: the statement's snapshot may miss a loan committed a moment earlier, and the **foreign key** stops the delete | Found by the PostgreSQL run: it returned `500`. `delete_book` and `delete_borrower` now turn the `IntegrityError` into `409` |
+| Writers | One write lock for the whole database | Row-level locks: the second `UPDATE` waits, then re-checks `WHERE` | The conditional `UPDATE` in `borrow_book` is correct on both; the borrow, return and resize race tests give the same results |
+| Isolation level | Serializable in effect | READ COMMITTED by default | Under REPEATABLE READ the second writer fails with SQLSTATE 40001 instead of updating nothing (`test_isolation_levels.py`); the application has no retry |
+| Failed statement | The transaction stays usable | The transaction is aborted until `rollback()` | Every error path rolls back; `test_transactions.py` proves it |
+| Foreign keys | Only with `PRAGMA foreign_keys=ON` | Always on | The pragma is set in `app/database.py`, guarded to SQLite |
+| Row order without `ORDER BY` | Rowid order, so a missing `ORDER BY` goes unnoticed | An updated row moves, so the order changes | `test_updated_rows_keep_their_place_in_id_order` fails on PostgreSQL only if `order_by` is removed (checked by removing it) |
+| Partial unique index | `sqlite_where` | `postgresql_where` | Both dialects are set in `app/models/loan.py` |
+
+### Tests that exist for PostgreSQL
+
+| Test | What it verifies |
+|---|---|
+| `test_delete_stopped_by_an_active_loan_keeps_the_returned_history` | A `409` on `DELETE /books/{id}` rolls back the removal of the returned loans too |
+| `test_borrower_delete_stopped_by_an_active_loan_keeps_the_returned_history` | Same for `DELETE /borrowers/{id}` |
+| `test_second_borrow_by_the_same_borrower_changes_nothing` | The `IntegrityError` path of `borrow_book` leaves the counter and the history as they were |
+| `test_borrow_of_a_fully_lent_book_changes_nothing` | A failed borrow leaves no loan row |
+| `test_the_api_keeps_working_after_a_failed_insert` | A duplicate ISBN does not leave an aborted transaction behind |
+| `test_updated_rows_keep_their_place_in_id_order` | Paging order survives updates to the rows |
+| `test_a_book_added_between_two_pages_causes_no_duplicate_and_no_gap` | Offset paging in ID order stays stable while rows are added (the newest-first loan history does not: a new loan shifts it) |
+| `test_postgresql_defaults_to_read_committed` | The assumption the borrow statement relies on |
+| `test_read_committed_second_writer_rechecks_the_condition_and_updates_nothing` | The second writer waits, re-checks `available_copies > 0` and updates 0 rows |
+| `test_repeatable_read_second_writer_fails_with_a_serialization_error` | What would break if the isolation level were raised |
+| `test_delete_book_stopped_by_the_foreign_key_raises_conflict_and_rolls_back` (unit, also borrower) | The fix for the delete race, without a database |
 
 ---
 

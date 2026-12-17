@@ -180,7 +180,11 @@ uv run pytest tests/concurrency/ -v
 # End-to-end: a real uvicorn subprocess with a temporary database (not part of the default run)
 uv run pytest -m e2e -v
 
-# Select a suite by marker: unit, integration, security, concurrency, e2e
+# PostgreSQL: the same scenarios against a real server (needs Docker, or set
+# LIBRARY_TEST_POSTGRES_URL); not part of the default run
+uv run pytest -m postgres -v
+
+# Select a suite by marker: unit, integration, security, concurrency, e2e, postgres
 uv run pytest -m "unit or integration"
 
 # All tests with coverage report (fails below 90%, branch coverage on)

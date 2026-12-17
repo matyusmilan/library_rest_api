@@ -44,6 +44,39 @@ jobs:
         with:
           name: coverage-report
           path: coverage.xml
+  postgres:
+    name: PostgreSQL tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: library
+          POSTGRES_PASSWORD: library
+          POSTGRES_DB: library_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U library"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LIBRARY_TEST_POSTGRES_URL: postgresql+psycopg://library:library@localhost:5432/library_test
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Run the tests that need PostgreSQL
+        run: uv run pytest -m postgres -v --tb=short
+
   e2e:
     name: End-to-end tests
     runs-on: ubuntu-latest
