@@ -81,7 +81,7 @@ What the first run found, and how each group was settled:
 
 **The last survivor** was the default `configure_telemetry=True` of `create_app`, together with two mutants of its `if`. Every test passes `False` on purpose, because the console exporters must not run in tests. Two tests in `test_telemetry.py` now patch `configure_otel` and check that `create_app()` calls it by default and keeps its shutdown function, and that `configure_telemetry=False` does not call it. The real function is covered by the end-to-end suite, which mutmut does not run.
 
-**Two things to know when running it:**
+**Three things to know when running it:**
 - mutmut remembers which tests cover which function. After moving lines around, delete the
   `mutants/` folder before running, otherwise mutants may be checked against a stale, too short
   list of tests and survive for no reason. This happened once while adding the marks: three
@@ -90,6 +90,7 @@ What the first run found, and how each group was settled:
   to set up global state. The telemetry tests attach to whatever tracer provider is active
   instead of installing their own.
 
+- mutmut does not run the end-to-end tests: the default `-m 'not e2e'` in `pyproject.toml` keeps them out. Code that only a real server exercises, such as `configure_otel`, therefore cannot be checked by them. Give such code a unit or integration test that patches the part that cannot run in-process, as `test_create_app_configures_telemetry_by_default_and_keeps_its_shutdown_function` does.
 ---
 
 ## Unit Tests — Service Layer
