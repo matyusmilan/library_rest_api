@@ -10,9 +10,8 @@ would involve. Nothing here is started.
 | 2 | [Due dates and late returns](#2-due-dates-and-late-returns) | Medium | No (new fields) | Yes |
 | 3 | [API versioning](#3-api-versioning) | Small | Yes (every URL) | No |
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
-| 5 | [End-to-end tests against a real server](#5-end-to-end-tests-against-a-real-server) | Small (what is left) | No | No |
 
-**Suggested order: 1, 2, 3, 4.** Item 5 is independent and can be done at any time. Migrations come first because due dates change the schema and
+**Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
 authentication changes the borrow and return request bodies, and that change belongs in a new
 version.
@@ -94,14 +93,6 @@ built from the route names, so they pick up the prefix by themselves.
 a check that a member cannot read or change another member's loans. Keep the Bandit job.
 
 **Decide:** where users and passwords live, and whether sign-up is open or librarian-only.
-
-## 5. End-to-end tests against a real server
-
-**Done.** The `tests/e2e/` suite starts `uvicorn asgi:app` as a subprocess and covers startup,
-configuration, the health endpoints, the `307` and `405` responses on the wire, a lending journey,
-data surviving a restart, graceful shutdown and the telemetry flush. It has its own CI job and is
-described in [TESTING.md](TESTING.md). Writing it led to three application changes: the database
-URL from `LIBRARY_DATABASE_URL`, the health endpoints, and flushing the telemetry on shutdown.
 
 ## Other known gaps
 
