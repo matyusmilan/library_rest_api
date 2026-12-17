@@ -1,12 +1,17 @@
 """
-Shared fixtures for integration tests.
+Shared fixtures for the API test suites (integration, security, concurrency, e2e).
 
 Each test gets a fresh in-memory SQLite database and a FastAPI TestClient
 wired to it, so tests are fully isolated from each other and from the
-development database.
+development database. A suite that needs another backend overrides the `client`
+fixture in its own module or conftest; the clients and arrange fixtures follow it.
+
+Every test is marked after the folder it lives in (`unit`, `integration`, `security`,
+`concurrency`, `e2e`), so a suite can be selected with `-m`.
 """
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,6 +25,15 @@ from tests.support.builders import book_payload, borrower_payload
 from tests.support.clients import BookClient, BorrowerClient
 
 TEST_DATABASE_URL = "sqlite://"  # pure in-memory, no file
+SUITES = {"unit", "integration", "security", "concurrency", "e2e"}
+TESTS_ROOT = Path(__file__).parent
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        suite = item.path.relative_to(TESTS_ROOT).parts[0]
+        if suite in SUITES:
+            item.add_marker(getattr(pytest.mark, suite))
 
 
 @pytest.fixture

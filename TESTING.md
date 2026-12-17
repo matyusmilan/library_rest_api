@@ -371,7 +371,7 @@ be set only once per process and pytest may run more than once in one process.
 | `test_delete_borrower_leaves_other_borrowers_untouched` | `DELETE /borrowers/{id}` | 204 | Only that borrower is deleted, the others stay |
 | `test_delete_borrower_keeps_the_loan_history_of_other_borrowers` | `DELETE /borrowers/{id}` | 204 | Only that borrower's returned loans are deleted |
 
-### Concurrency (`tests/integration/test_concurrency.py`)
+### Concurrency (`tests/concurrency/test_concurrency.py`)
 
 Every other integration test shares one in-memory connection, so a race cannot show up there.
 These tests use a **file-based SQLite database, several connections and real threads**, and
@@ -428,9 +428,9 @@ them as the last line of defence under concurrent requests.
 
 ---
 
-## Integration Tests — Security & Validation
+## Security Tests — Validation
 
-All tests in `tests/integration/test_input_validation.py`.
+All tests in `tests/security/test_input_validation.py`.
 They treat the API as a black box and verify the security contract
 independently of any framework or DB internals.
 

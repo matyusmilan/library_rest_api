@@ -152,7 +152,7 @@ not individual copies.
 Borrowing and returning are atomic. A loan is stored in its own table (`loans`) and the copy
 counter is changed with a conditional `UPDATE ... WHERE available_copies > 0` in the same
 transaction, so concurrent requests cannot hand out the last copy twice (covered by
-`tests/integration/test_concurrency.py`, which runs real threads against a file-based database). Two database
+`tests/concurrency/test_concurrency.py`, which runs real threads against a file-based database). Two database
 constraints back this up: a `CHECK` that keeps `0 <= available_copies <= total_copies`, and a
 partial unique index that allows only one active loan per borrower and title.
 
@@ -169,6 +169,13 @@ uv run pytest tests/unit/ -v
 
 # Integration tests only (full HTTP stack, in-memory SQLite)
 uv run pytest tests/integration/ -v
+
+# Security, concurrency (real threads, file-based SQLite)
+uv run pytest tests/security/ -v
+uv run pytest tests/concurrency/ -v
+
+# Select a suite by marker: unit, integration, security, concurrency, e2e
+uv run pytest -m "unit or integration"
 
 # All tests with coverage report (fails below 90%, branch coverage on)
 uv run pytest --cov=app --cov-report=term-missing
@@ -190,7 +197,7 @@ uv run bandit -r app/ -c pyproject.toml
 
 Bandit scans the `app/` directory for common security issues (hardcoded credentials, insecure functions, SQL injection patterns, etc.). It runs automatically in CI on every push and PR.
 
-The integration tests also include a dedicated security suite (`tests/integration/test_input_validation.py`) covering:
+The tests also include a dedicated security suite (`tests/security/test_input_validation.py`) covering:
 - Input boundary validation (min/max length, field constraints)
 - ISBN format validation (ISBN-10 and ISBN-13)
 - SQL injection resistance (tautology, stacked queries, UNION-based payloads)

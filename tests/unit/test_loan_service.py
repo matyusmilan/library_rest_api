@@ -3,7 +3,7 @@ Unit tests for the loan service layer: borrowing, returning and listing a borrow
 
 The database session is mocked, so these tests check the decision logic and the order of the
 calls. That the SQL really is atomic under concurrent requests is covered by
-tests/integration/test_concurrency.py.
+tests/concurrency/test_concurrency.py.
 """
 
 from unittest.mock import patch

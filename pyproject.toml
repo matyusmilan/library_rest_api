@@ -44,6 +44,14 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not e2e'"  # e2e starts a real server: run it with `-m e2e`
+markers = [
+    "unit: service layer with a mocked database",
+    "integration: HTTP stack in-process with an in-memory database",
+    "security: input validation and injection resistance",
+    "concurrency: real threads against a file-based database",
+    "e2e: a real uvicorn server in a subprocess",
+]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
