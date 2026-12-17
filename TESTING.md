@@ -1,5 +1,7 @@
 # Test Suite Documentation
 
+The reasoning behind the levels and the decisions is in [TEST_STRATEGY.md](TEST_STRATEGY.md).
+
 The default run has 362 tests: 106 unit, 187 integration, 64 security and 5 concurrency tests.
 Four more suites are opt-in, because they are slower or need more than the default setup:
 

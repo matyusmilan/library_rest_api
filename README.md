@@ -207,7 +207,8 @@ uv run mutmut run
 
 Line coverage is 98% (the build fails below 90%), and mutation testing kills all 496 mutants:
 the tests do not only run the code, they notice when it is changed. For a full description of
-every test case, see [TESTING.md](TESTING.md).
+every test case, see [TESTING.md](TESTING.md). For the reasoning behind the test levels, see
+[TEST_STRATEGY.md](TEST_STRATEGY.md).
 
 ## Security analysis
 
@@ -274,6 +275,7 @@ library/
 ├── .github/workflows/
 │   ├── ci.yml               # Run tests on every push/PR
 │   └── lint.yml             # Ruff lint, format check, and Bandit security scan
+├── TEST_STRATEGY.md         # Why the project is tested this way: levels, risks, decisions
 ├── TESTING.md               # Every test case, in tables
 ├── ROADMAP.md               # What is not done yet, and what each item would involve
 ├── pyproject.toml           # Dependencies, Ruff config, pytest config
