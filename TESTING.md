@@ -186,6 +186,13 @@ otherwise return them naive, so the API would show an ambiguous time.
 | `test_result_converts_an_aware_value_to_utc` | A database with real zones (for example PostgreSQL) is normalised to UTC |
 | `test_none_passes_through_both_ways` | `NULL` stays `None` (an active loan has no `returned_at`) |
 
+### Health Service (`tests/unit/test_health_service.py`)
+| Test | What it verifies |
+|---|---|
+| `test_check_database_runs_a_trivial_query` | Runs `SELECT 1` on the session |
+| `test_check_database_lets_a_database_error_through` | A `SQLAlchemyError` is not swallowed; the router turns it into a 503 |
+
+
 ### Database Dependency (`tests/unit/test_database.py`)
 
 Integration tests override `get_db`, so these are the only tests that run the real dependency.
@@ -207,7 +214,7 @@ Integration tests override `get_db`, so these are the only tests that run the re
 | `test_book_payload_has_no_copy_count_so_the_api_default_applies` | `total_copies` is left out unless asked for |
 | `test_payload_overrides_win_and_unrelated_fields_stay` | An override replaces its field and nothing else |
 | `test_every_payload_gets_a_fresh_isbn_and_email` | Two payloads never share an ISBN or an e-mail |
-| `test_client_method_sends_the_documented_request` (15 cases) | Every client method sends the right verb, path, query string and JSON body. Collection URLs end with a slash, because without it the server answers `307` |
+| `test_client_method_sends_the_documented_request` (17 cases) | Every client method sends the right verb, path, query string and JSON body. Collection URLs end with a slash, because without it the server answers `307` |
 | `test_the_wrapped_http_client_stays_reachable_for_wire_level_tests` | `.http` is the client that was passed in |
 | `test_assert_problem_returns_the_body_when_everything_matches` | Returns the parsed body |
 | `test_assert_problem_accepts_a_missing_type_check` | The `type` check is optional |
@@ -318,11 +325,20 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_delete_book_on_loan_detail_names_the_book` | delete while on loan | The `detail` names the book |
 | `test_delete_borrower_holding_a_book_detail_names_the_borrower` | delete while holding a book | The `detail` names the borrower |
 
+### Health (`tests/integration/test_health_api.py`)
+| Test | Endpoint | Expected | Why |
+|---|---|---|---|
+| `test_liveness_returns_ok` | `GET /health/live` | 200 | Body is `{"status": "ok"}` |
+| `test_readiness_returns_ok_when_the_database_answers` | `GET /health/ready` | 200 | Body is `{"status": "ok"}` |
+| `test_readiness_returns_503_problem_when_the_database_is_down` | `GET /health/ready` | 503 | Problem document, generic detail, no internal error text |
+| `test_liveness_does_not_touch_the_database` | `GET /health/live` | 200 | Liveness stays up while the database is down |
+
+
 ### OpenAPI contract (`tests/integration/test_openapi.py`)
 
 | Test | What it verifies |
 |---|---|
-| `test_openapi_lists_exactly_the_documented_endpoints` | The schema has exactly the 15 operations the README lists, no more and no fewer |
+| `test_openapi_lists_exactly_the_documented_endpoints` | The schema has exactly the 17 operations the README lists, no more and no fewer |
 | `test_openapi_info_names_the_service` | The title and the description |
 | `test_openapi_version_matches_the_project_version` | The API version equals `version` in `pyproject.toml` |
 

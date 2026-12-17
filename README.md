@@ -61,6 +61,8 @@ To use another database, set `LIBRARY_DATABASE_URL` (a SQLAlchemy URL, for examp
 | `DELETE` | `/borrowers/{borrower_id}` | Delete a borrower (`204`) |
 | `GET` | `/borrowers/{borrower_id}/books` | List the books a borrower holds right now |
 | `GET` | `/borrowers/{borrower_id}/loans` | A borrower's loan history, returned loans included |
+| `GET` | `/health/live` | Liveness: the process answers (`200`, `{"status": "ok"}`), no database access |
+| `GET` | `/health/ready` | Readiness: the database answers a trivial query (`200`), otherwise `503` problem document |
 
 All list endpoints take `limit` (1-100, default 50) and `offset` (default 0) and return items
 ordered by ID, for example `GET /books/available?limit=10&offset=20`. Invalid values return `422`.

@@ -113,7 +113,6 @@ is never started by a test.
 - After `SIGTERM` the server shuts down cleanly (and exits with `-15`), but a borrow made just
   before it printed neither its span nor its metric, so the telemetry buffer seems not to be
   flushed on shutdown. This was seen in one run; an end-to-end test should confirm it.
-- There is no health endpoint.
 
 **Approach:** a thin `tests/e2e/` suite that starts `uvicorn` as a subprocess on a free port with
 a temporary database, waits for readiness by polling, and talks to it with an `httpx2.Client`
@@ -121,12 +120,11 @@ that has a `base_url`. The same `BookClient` and `BorrowerClient` as the other t
 unchanged. About a dozen tests: startup, configuration, a full journey, data surviving a restart,
 the `307` and `405` responses on the wire, shutdown and telemetry. No `import app` in that
 folder, so it stays black box. Run it as its own CI job.
-**Needs small changes in the application first:** `get_db` taking its engine from the app, health
-endpoints, and flushing telemetry on shutdown (the database URL from `LIBRARY_DATABASE_URL` is done).
-taking its engine from the app, health endpoints, and flushing telemetry on shutdown.
+**Needs small changes in the application first:** `get_db` taking its engine from the app, and
+flushing telemetry on shutdown (the database URL from `LIBRARY_DATABASE_URL` and the health
+endpoints are done).
 
-**Decide:** one health endpoint, or a liveness and a readiness one (readiness checks the
-database); and whether the `307` stays as a documented rule or both URL forms are accepted.
+**Decide:** whether the `307` stays as a documented rule or both URL forms are accepted.
 
 ## Other known gaps
 
