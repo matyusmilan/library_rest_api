@@ -57,12 +57,13 @@ the table from the filter anyway). Equivalent mutants are marked in the code wit
 `# pragma: no mutate` and the reason. mutmut changes code inside functions only, so module-level
 definitions need their own tests (this is why the counter is built in `create_borrowed_counter`).
 
-**Current score: 482 of 483 mutants killed (99.8%).**
+**Current score: 496 of 496 mutants killed (100%).**
 
 | Run | Mutants | Killed | Survived |
 |---|---|---|---|
 | First run, before any change | 510 | 426 | 82 |
 | After the new tests and the equivalent-mutant marks | 483 | 482 | 1 |
+| After the health endpoints, the telemetry shutdown and the `create_app` tests | 496 | 496 | 0 |
 
 What the first run found, and how each group was settled:
 
@@ -78,10 +79,7 @@ What the first run found, and how each group was settled:
 | `order_by(None)` in the two list functions | **Equivalent on SQLite only**: a full scan returns rowid order anyway, so no test can see it here. It is still needed on other databases, see `ROADMAP.md` | `# pragma: no mutate`, with a comment |
 | The metric name upper-cased, `version` removed, `timezone=False` | **Equivalent**: OpenTelemetry lower-cases names, `0.1.0` is FastAPI's default, SQLite stores no zone | `# pragma: no mutate`; each was checked by running the change |
 
-**The one survivor left** is the default `configure_telemetry=True` of `create_app`. Every test
-passes `False` on purpose, because the console exporters must not run in tests, so only a test
-that starts the real entry point (`asgi.py`) can notice it. It is left unmarked on purpose: it
-is a real gap, closed by the end-to-end suite in `ROADMAP.md` (item 5).
+**The last survivor** was the default `configure_telemetry=True` of `create_app`, together with two mutants of its `if`. Every test passes `False` on purpose, because the console exporters must not run in tests. Two tests in `test_telemetry.py` now patch `configure_otel` and check that `create_app()` calls it by default and keeps its shutdown function, and that `configure_telemetry=False` does not call it. The real function is covered by the end-to-end suite, which mutmut does not run.
 
 **Two things to know when running it:**
 - mutmut remembers which tests cover which function. After moving lines around, delete the
