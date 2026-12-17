@@ -8,6 +8,7 @@ not just that something was called.
 """
 
 from dataclasses import dataclass
+from unittest.mock import patch
 
 import pytest
 from opentelemetry import trace
@@ -18,6 +19,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
+from app.main import create_app
 from app.services import loan_service
 
 COUNTER_NAME = "books.borrowed_total"
@@ -147,3 +149,21 @@ def test_telemetry_is_flushed_when_the_application_shuts_down(client):
     client.__exit__(None, None, None)
 
     assert flushed == [True]
+
+
+def test_create_app_configures_telemetry_by_default_and_keeps_its_shutdown_function():
+    # configure_otel is patched: the real one starts background threads (see the steering notes).
+    flush = object()
+    with patch("app.main.configure_otel", return_value=flush) as configure_otel:
+        app = create_app()
+
+    configure_otel.assert_called_once_with()
+    assert app.state.shutdown_telemetry is flush
+
+
+def test_create_app_without_telemetry_does_not_configure_it():
+    with patch("app.main.configure_otel") as configure_otel:
+        app = create_app(configure_telemetry=False)
+
+    configure_otel.assert_not_called()
+    assert app.state.shutdown_telemetry() is None
