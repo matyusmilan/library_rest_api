@@ -136,3 +136,14 @@ def test_failed_borrow_marks_the_span_as_error_and_is_not_counted(
     assert [event.name for event in span.events] == ["exception"]
     assert dict(span.attributes) == {"book.id": 9999, "borrower.id": borrower["id"]}
     assert telemetry.counter() is None  # nothing was counted
+
+
+def test_telemetry_is_flushed_when_the_application_shuts_down(client):
+    flushed = []
+    client.app.state.shutdown_telemetry = lambda: flushed.append(True)
+
+    assert flushed == []
+
+    client.__exit__(None, None, None)
+
+    assert flushed == [True]

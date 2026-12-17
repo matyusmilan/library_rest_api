@@ -14,14 +14,18 @@ from app.telemetry import configure_otel
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Create all database tables on startup."""
+    """Create all database tables on startup; flush the telemetry on shutdown."""
     Base.metadata.create_all(bind=app.state.engine)
     yield
+    app.state.shutdown_telemetry()
+
+
+def _do_nothing() -> None:
+    pass
 
 
 def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None) -> FastAPI:
-    if configure_telemetry:
-        configure_otel()
+    shutdown_telemetry = configure_otel() if configure_telemetry else _do_nothing
 
     app = FastAPI(
         title="Library Management System",
@@ -31,6 +35,7 @@ def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None
         responses={422: VALIDATION_PROBLEM_RESPONSE},
     )
     app.state.engine = db_engine or engine
+    app.state.shutdown_telemetry = shutdown_telemetry
 
     app.include_router(books.router)
     app.include_router(borrowers.router)
