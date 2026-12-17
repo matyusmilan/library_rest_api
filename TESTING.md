@@ -15,6 +15,22 @@ uv run pytest -v                 # the default run
 uv run pytest -m property -v     # or postgres, contract, e2e
 ```
 
+### Parallel runs (`pytest-xdist`)
+
+CI runs the unit, integration and security tests, and the coverage run, with `-n auto`. The
+default local run stays serial. The concurrency tests run in their own serial step, because they
+use real threads and are sensitive to CPU load. The opt-in suites stay serial too.
+
+```bash
+uv run pytest -n 4 -m "not concurrency and not e2e and not postgres and not contract and not property"
+```
+
+Why it is safe: every test gets its own in-memory database (or its own `tmp_path` file), and
+each worker is a separate process with its own unique-data counter. Measured on 8 cores
+(357 tests, without the concurrency tests): serial 12.1 s, `-n 2` 9.2 s, `-n 4` 7.5 s,
+`-n auto` 8.2 s. Coverage is 98.34% both ways, 10 repeated runs and 5 random orders
+(`pytest-randomly`) all passed. Do not combine `-n` with `mutmut`.
+
 ---
 
 ## Test infrastructure
