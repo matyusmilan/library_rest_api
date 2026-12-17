@@ -574,6 +574,35 @@ database. Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
 | `test_duplicate_json_key_last_value_wins` | `{"title":"first","title":"last",…}` | 201, `title == "last"` | RFC 8259 undefined behaviour — Python keeps the last value; documented as an explicit contract |
 
 ---
+## Property-Based Tests — Hypothesis
+
+`tests/property/test_lending_properties.py`, run with `uv run pytest -m property` (about 40 seconds;
+the default `pytest` run skips it, and so does `mutmut`). A [Hypothesis](https://hypothesis.readthedocs.io)
+state machine generates sequences of up to 25 operations against the real API (in-memory SQLite).
+A small model of the expected state runs alongside. Before each operation the test predicts the
+status from the model, and after each step the whole API state must equal the model. A failing
+sequence is shrunk to the shortest one that still fails. The run is deterministic
+(`derandomize=True`, 40 sequences). It starts with two borrowers and a title of two copies, and
+picks existing records three times as often as deleted ones, so most steps do something and the
+`404` paths are still visited. `--hypothesis-show-statistics` lists how often each operation and
+status occurred.
+
+Operations: create a book, create a borrower, borrow, return, resize a book (always together with a
+`title` change, around the number of loans), delete a book, delete a borrower.
+
+| Property | Where it is checked |
+|---|---|
+| `available_copies` is never negative and never above `total_copies` | `books_match_the_model` |
+| Active loans never outnumber the copies, and `available == total - active loans` | `books_match_the_model` |
+| A borrower never holds two copies of one title | `loans_match_the_model` (no duplicate active loan), `borrow` (a second borrow must give `409`) |
+| A title can be borrowed again after it was returned | `borrow` expects `200` from the model whenever a copy is free and the borrower holds none |
+| `GET /books/available` lists exactly the titles with a free copy | `available_list_matches_the_model` |
+| A request that fails leaves the database unchanged | `check`: after every `4xx`, every row of every table equals the snapshot taken before the request |
+
+Concurrent behaviour is not covered here (the state machine is sequential): see the concurrency tests.
+
+---
+
 ## Contract Tests — Schemathesis
 
 `tests/contract/test_openapi_contract.py`, run with `uv run pytest -m contract` (about 40 seconds;

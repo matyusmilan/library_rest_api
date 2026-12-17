@@ -109,3 +109,19 @@ jobs:
         run: uv sync --extra dev
       - name: Check the API against its OpenAPI document
         run: uv run pytest -m contract -v --tb=short
+  property:
+    name: Property-based lending tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Check the lending rules against a model
+        run: uv run pytest -m property -v --tb=short

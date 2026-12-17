@@ -193,7 +193,9 @@ uv run pytest -m postgres -v
 # Contract tests: Schemathesis checks the API against its own OpenAPI document (not part of the default run)
 uv run pytest -m contract -v
 
-# Select a suite by marker: unit, integration, security, concurrency, contract, e2e, postgres
+# Property-based tests: a Hypothesis state machine checks the lending rules (not part of the default run)
+uv run pytest -m property -v
+# Select a suite by marker: unit, integration, security, concurrency, property, contract, e2e, postgres
 uv run pytest -m "unit or integration"
 
 # All tests with coverage report (fails below 90%, branch coverage on)
@@ -266,6 +268,7 @@ library/
 ├── tests/
 │   ├── unit/                # Service-layer tests with mocked DB
 │   ├── integration/         # HTTP tests with in-memory SQLite, written against the API clients
+│   ├── property/            # Hypothesis state machine: lending rules against a model
 │   ├── contract/            # Schemathesis: the API against its own OpenAPI document
 │   └── support/             # API clients, payload builders and problem assertions for the tests
 ├── .github/workflows/
