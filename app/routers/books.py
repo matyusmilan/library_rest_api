@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.routers.links import BOOK_BORROWED_LINKS, BOOK_CREATED_LINKS
 from app.routers.pagination import Pagination, pagination
 from app.routers.path_parameters import BookId
 from app.schemas.book import BookCreate, BookResponse, BookUpdate, LoanRequest
@@ -49,7 +50,7 @@ def get_book(book_id: BookId, db: Session = Depends(get_db)) -> BookResponse:
     response_model=BookResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Add a new book",
-    responses={409: CONFLICT_PROBLEM_RESPONSE},
+    responses={201: {"links": BOOK_CREATED_LINKS}, 409: CONFLICT_PROBLEM_RESPONSE},
 )
 def create_book(
     data: BookCreate, request: Request, response: Response, db: Session = Depends(get_db)
@@ -96,7 +97,11 @@ def delete_book(book_id: BookId, db: Session = Depends(get_db)) -> None:
     "/{book_id}/borrow",
     response_model=BookResponse,
     summary="Borrow a book",
-    responses={404: NOT_FOUND_PROBLEM_RESPONSE, 409: CONFLICT_PROBLEM_RESPONSE},
+    responses={
+        200: {"links": BOOK_BORROWED_LINKS},
+        404: NOT_FOUND_PROBLEM_RESPONSE,
+        409: CONFLICT_PROBLEM_RESPONSE,
+    },
 )
 def borrow_book(book_id: BookId, body: LoanRequest, db: Session = Depends(get_db)) -> BookResponse:
     """

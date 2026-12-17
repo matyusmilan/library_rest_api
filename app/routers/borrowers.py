@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.routers.links import BORROWER_CREATED_LINKS
 from app.routers.pagination import Pagination, pagination
 from app.routers.path_parameters import BorrowerId
 from app.schemas.book import BookResponse
@@ -26,7 +27,7 @@ def list_borrowers(
     response_model=BorrowerResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new borrower",
-    responses={409: CONFLICT_PROBLEM_RESPONSE},
+    responses={201: {"links": BORROWER_CREATED_LINKS}, 409: CONFLICT_PROBLEM_RESPONSE},
 )
 def create_borrower(
     data: BorrowerCreate, request: Request, response: Response, db: Session = Depends(get_db)
