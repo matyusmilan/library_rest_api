@@ -24,6 +24,8 @@ EXPECTED_OPERATIONS = {
     ("DELETE", "/borrowers/{borrower_id}"),
     ("GET", "/borrowers/{borrower_id}/books"),
     ("GET", "/borrowers/{borrower_id}/loans"),
+    ("GET", "/health/live"),
+    ("GET", "/health/ready"),
 }
 
 

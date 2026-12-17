@@ -22,7 +22,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import create_app
 from tests.support.builders import book_payload, borrower_payload
-from tests.support.clients import BookClient, BorrowerClient
+from tests.support.clients import BookClient, BorrowerClient, HealthClient
 
 TEST_DATABASE_URL = "sqlite://"  # pure in-memory, no file
 SUITES = {"unit", "integration", "security", "concurrency", "e2e"}
@@ -73,6 +73,11 @@ def book_client(client: TestClient) -> BookClient:
 @pytest.fixture
 def borrower_client(client: TestClient) -> BorrowerClient:
     return BorrowerClient(client)
+
+
+@pytest.fixture
+def health_client(client: TestClient) -> HealthClient:
+    return HealthClient(client)
 
 
 # The fixtures below are for arranging a test. They assert that the step worked, so a broken

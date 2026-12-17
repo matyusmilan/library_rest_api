@@ -16,7 +16,7 @@ from tests.support.builders import (
     next_email,
     next_isbn,
 )
-from tests.support.clients import BookClient, BorrowerClient
+from tests.support.clients import BookClient, BorrowerClient, HealthClient
 from tests.support.problems import PROBLEM_JSON, assert_problem
 
 # ---------------------------------------------------------------------------
@@ -85,6 +85,10 @@ def borrowers(http):
     return BorrowerClient(http)
 
 
+def health(http):
+    return HealthClient(http)
+
+
 # Each row: the call, the request line it must produce, and the JSON body it must send.
 # Collection URLs end with a slash: without it the server answers with a 307 redirect.
 REQUESTS = [
@@ -103,6 +107,8 @@ REQUESTS = [
     (lambda h: borrowers(h).delete_borrower(5), "DELETE /borrowers/5", None),
     (lambda h: borrowers(h).list_borrowed_books(5), "GET /borrowers/5/books", None),
     (lambda h: borrowers(h).list_loans(5, limit=2), "GET /borrowers/5/loans?limit=2", None),
+    (lambda h: health(h).check_liveness(), "GET /health/live", None),
+    (lambda h: health(h).check_readiness(), "GET /health/ready", None),
 ]
 
 

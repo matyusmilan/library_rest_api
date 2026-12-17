@@ -68,3 +68,16 @@ class BorrowerClient:
 
     def list_loans(self, borrower_id: int, **params: object) -> Response:
         return self.http.get(f"/borrowers/{borrower_id}/loans", params=params)
+
+
+class HealthClient:
+    """The /health endpoints."""
+
+    def __init__(self, http: Client) -> None:
+        self.http = http
+
+    def check_liveness(self) -> Response:
+        return self.http.get("/health/live")
+
+    def check_readiness(self) -> Response:
+        return self.http.get("/health/ready")

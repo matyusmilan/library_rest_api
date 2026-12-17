@@ -7,7 +7,7 @@ from sqlalchemy import Engine
 
 from app.database import Base, engine
 from app.error_handlers import register_error_handlers
-from app.routers import books, borrowers
+from app.routers import books, borrowers, health
 from app.schemas.problem import VALIDATION_PROBLEM_RESPONSE
 from app.telemetry import configure_otel
 
@@ -34,6 +34,7 @@ def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None
 
     app.include_router(books.router)
     app.include_router(borrowers.router)
+    app.include_router(health.router)
     register_error_handlers(app)
 
     FastAPIInstrumentor.instrument_app(app)
