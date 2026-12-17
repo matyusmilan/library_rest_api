@@ -5,7 +5,10 @@ The database session is mocked so these tests run in isolation
 without any real database or network calls.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.exceptions import (
     BorrowerHasActiveLoansError,
@@ -158,6 +161,15 @@ def test_delete_borrower_holding_a_book_raises_conflict_and_rolls_back(mock_db):
         delete_borrower(mock_db, borrower_id=1)
 
     mock_db.rollback.assert_called_once()  # the history delete is undone as well
+    mock_db.commit.assert_not_called()
+
+
+def test_delete_borrower_stopped_by_the_foreign_key_raises_conflict_and_rolls_back(mock_db):
+    mock_db.query.return_value.filter.return_value.first.return_value = make_borrower()
+    mock_db.execute.side_effect = [MagicMock(), IntegrityError("DELETE", {}, Exception())]
+    with pytest.raises(BorrowerHasActiveLoansError):
+        delete_borrower(mock_db, borrower_id=1)
+    mock_db.rollback.assert_called_once()
     mock_db.commit.assert_not_called()
 
 

@@ -6,7 +6,10 @@ without touching SQLite or the network. Each test targets a single
 business-logic branch.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.exceptions import (
     BookHasActiveLoansError,
@@ -220,6 +223,16 @@ def test_delete_book_with_copies_on_loan_raises_conflict_and_rolls_back(mock_db)
         delete_book(mock_db, book_id=1)
 
     mock_db.rollback.assert_called_once()  # the history delete is undone as well
+    mock_db.commit.assert_not_called()
+
+
+def test_delete_book_stopped_by_the_foreign_key_raises_conflict_and_rolls_back(mock_db):
+    stub_lookups(mock_db, book=make_book())
+    # the first execute (returned loans) works, the conditional DELETE hits the foreign key
+    mock_db.execute.side_effect = [MagicMock(), IntegrityError("DELETE", {}, Exception())]
+    with pytest.raises(BookHasActiveLoansError):
+        delete_book(mock_db, book_id=1)
+    mock_db.rollback.assert_called_once()
     mock_db.commit.assert_not_called()
 
 

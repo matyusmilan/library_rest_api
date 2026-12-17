@@ -1,4 +1,5 @@
 from sqlalchemy import delete, exists, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session
 
 from app.exceptions import (
@@ -118,11 +119,19 @@ def delete_book(db: Session, book_id: int) -> None:
         .where(Loan.book_id == book_id, Loan.returned_at.is_not(None))
         .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
     )
-    result = db.execute(
-        delete(Book)
-        .where(Book.id == book_id, ~exists().where(Loan.book_id == Book.id))
-        .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
-    )
+    try:
+        result = db.execute(
+            delete(Book)
+            .where(Book.id == book_id, ~exists().where(Loan.book_id == Book.id))
+            .execution_options(
+                synchronize_session=False  # pragma: no mutate, None is treated as False
+            )
+        )
+    except IntegrityError:
+        # PostgreSQL: a loan committed after this statement's snapshot, so NOT EXISTS
+        # did not see it and the foreign key stopped the DELETE instead.
+        db.rollback()
+        raise BookHasActiveLoansError(book_id) from None
     if result.rowcount == 0:
         db.rollback()
         raise BookHasActiveLoansError(book_id)

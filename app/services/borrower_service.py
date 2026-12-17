@@ -1,4 +1,5 @@
 from sqlalchemy import delete, exists
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.exceptions import BorrowerHasActiveLoansError, BorrowerNotFoundError, DuplicateEmailError
@@ -71,11 +72,18 @@ def delete_borrower(db: Session, borrower_id: int) -> None:
         .where(Loan.borrower_id == borrower_id, Loan.returned_at.is_not(None))
         .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
     )
-    result = db.execute(
-        delete(Borrower)
-        .where(Borrower.id == borrower_id, ~exists().where(Loan.borrower_id == Borrower.id))
-        .execution_options(synchronize_session=False)  # pragma: no mutate, None is treated as False
-    )
+    try:
+        result = db.execute(
+            delete(Borrower)
+            .where(Borrower.id == borrower_id, ~exists().where(Loan.borrower_id == Borrower.id))
+            .execution_options(
+                synchronize_session=False  # pragma: no mutate, None is treated as False
+            )
+        )
+    except IntegrityError:
+        # PostgreSQL: see delete_book.
+        db.rollback()
+        raise BorrowerHasActiveLoansError(borrower_id) from None
     if result.rowcount == 0:
         db.rollback()
         raise BorrowerHasActiveLoansError(borrower_id)
