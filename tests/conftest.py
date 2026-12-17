@@ -7,7 +7,7 @@ development database. A suite that needs another backend overrides the `client`
 fixture in its own module or conftest; the clients and arrange fixtures follow it.
 
 Every test is marked after the folder it lives in (`unit`, `integration`, `security`,
-`concurrency`, `e2e`), so a suite can be selected with `-m`.
+`concurrency`, `contract`, `e2e`), so a suite can be selected with `-m`.
 """
 
 import os
@@ -27,7 +27,7 @@ from tests.support.clients import BookClient, BorrowerClient, HealthClient
 
 TEST_DATABASE_URL = "sqlite://"  # pure in-memory, no file
 POSTGRES_URL_VARIABLE = "LIBRARY_TEST_POSTGRES_URL"  # CI sets it to a service container
-SUITES = {"unit", "integration", "security", "concurrency", "e2e"}
+SUITES = {"unit", "integration", "security", "concurrency", "contract", "e2e"}
 TESTS_ROOT = Path(__file__).parent
 
 

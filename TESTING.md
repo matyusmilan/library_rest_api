@@ -340,6 +340,10 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_openapi_lists_exactly_the_documented_endpoints` | The schema has exactly the 17 operations the README lists, no more and no fewer |
 | `test_openapi_info_names_the_service` | The title and the description |
 | `test_openapi_version_matches_the_project_version` | The API version equals `version` in `pyproject.toml` |
+| `test_openapi_documents_the_business_errors_of_each_endpoint` | Every endpoint lists the `404` and `409` responses it can return |
+| `test_openapi_documents_every_error_as_a_problem_document` | Every `4xx` and `5xx` response is `application/problem+json` |
+| `test_openapi_documents_a_patch_body_as_non_null_with_at_least_one_field` | A PATCH schema has `minProperties: 1`, no `null` alternatives and `additionalProperties: false` |
+| `test_openapi_documents_the_isbn_pattern` | The ISBN property carries a `pattern` |
 
 ### Telemetry (`tests/integration/test_telemetry.py`)
 
@@ -523,6 +527,15 @@ independently of any framework or DB internals.
 | `test_borrow_borrower_id_one_is_valid_gt_constraint` | `1` | 404 | Passes `gt=0`; borrower not found is a business error, not a validation error |
 | `test_return_borrower_id_not_positive_returns_422` | `0`, `-1` | 422 | The return endpoint enforces the same constraint |
 
+### Identifier bounds and PATCH bodies
+| Test | Input | Expected | Why |
+|---|---|---|---|
+| `test_book_id_outside_the_valid_range_returns_422` / `test_borrower_id_outside_the_valid_range_returns_422` | `0`, `-1`, `2**53`, `2**63` as a path ID | 422 | IDs are `1` to `2**53 - 1`; a larger value used to make the database driver raise `OverflowError` (500) |
+| `test_largest_valid_id_is_looked_up_and_not_found` | `2**53 - 1` | 404 | The upper bound itself is valid |
+| `test_loan_request_borrower_id_above_the_maximum_returns_422` | `borrower_id = 2**53` | 422 | The body field has the same bound |
+| `test_offset_above_the_maximum_returns_422` | `offset = 2**53` | 422 | The same overflow was possible through `offset` |
+| `test_patch_book_with_an_unknown_field_returns_422` / `test_patch_borrower_with_an_unknown_field_returns_422` | A valid field plus a misspelled one | 422 | PATCH bodies forbid unknown fields; a typo no longer passes silently |
+
 ### ISBN Format Validation
 
 The `isbn` field accepts ISBN-10 and ISBN-13 with or without hyphens.
@@ -557,6 +570,36 @@ database. Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
 | `test_wrong_content_type_returns_422` | `Content-Type: text/plain` | 422 | FastAPI expects `application/json` |
 | `test_unparseable_json_body_returns_422` (3 cases) | `{"title":"X"`, `"not json at all"`, `""` | 422 | JSON parse error, or required fields missing |
 | `test_duplicate_json_key_last_value_wins` | `{"title":"first","title":"last",…}` | 201, `title == "last"` | RFC 8259 undefined behaviour — Python keeps the last value; documented as an explicit contract |
+
+---
+## Contract Tests — Schemathesis
+
+`tests/contract/test_openapi_contract.py`, run with `uv run pytest -m contract` (about 40 seconds;
+the default `pytest` run skips it, and so does `mutmut`). [Schemathesis](https://schemathesis.readthedocs.io)
+reads `/openapi.json` from the app (in-process, in-memory SQLite) and generates requests for every
+operation: valid ones, and invalid ones (wrong types, missing fields, boundary values). Each response is checked against the
+document: the status code is documented, the content type and body match the schema, there is no
+`5xx`, valid input is accepted and invalid input is rejected. The run is deterministic
+(`derandomize=True`, 50 examples per operation). Business rules stay in the hand-written suites.
+
+Settings and exceptions, each with its reason:
+
+| Setting | Reason |
+|---|---|
+| No extra query parameters are generated | FastAPI ignores unknown query parameters on purpose |
+| The `unsupported_method` check is off | `PATCH /books/available` matches `/{book_id}` and answers `422`, not `405` |
+| `positive_data_acceptance` is off for an empty PATCH body from the "only required properties" scenario | Schemathesis builds `{}` there and ignores `minProperties: 1` |
+
+What the first run found, and how it was fixed:
+
+| Finding | Fix |
+|---|---|
+| `404` and `409` responses were not in the OpenAPI document | `responses=` on every route, with the problem schema |
+| `400` (unparsable body) and `503` (readiness) were not documented | Documented as problem responses |
+| An ID or `offset` above the INTEGER range gave `500` (`OverflowError`) | Path IDs `1` to `2**53 - 1`, same upper bound on `borrower_id` and `offset` |
+| The PATCH schema allowed `null` and `{}`, and the server rejects both | `minProperties: 1` and no `null` in the schema |
+| The ISBN had no `pattern`, so any string looked valid | A `pattern` that mirrors the validator |
+| PATCH accepted unknown fields, so `{"": null}` looked valid but got `422` | PATCH bodies forbid unknown fields |
 
 ---
 

@@ -24,6 +24,7 @@ dev = [
     "mutmut>=3.10.0",
     "psycopg[binary]>=3.3.10",
     "testcontainers[postgresql]>=4.15.0",
+    "schemathesis>=4.10.2",
 ]
 
 [tool.ruff]
@@ -46,13 +47,14 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not e2e and not postgres'"  # opt in with `-m e2e` or `-m postgres`
+addopts = "-m 'not e2e and not postgres and not contract'"  # opt in with `-m e2e`, `-m postgres` or `-m contract`
 markers = [
     "postgres: needs a PostgreSQL server (Testcontainers or LIBRARY_TEST_POSTGRES_URL)",
     "unit: service layer with a mocked database",
     "integration: HTTP stack in-process with an in-memory database",
     "security: input validation and injection resistance",
     "concurrency: real threads against a file-based database",
+    "contract: Schemathesis checks the API against its own OpenAPI document",
     "e2e: a real uvicorn server in a subprocess",
 ]
 python_files = ["test_*.py"]

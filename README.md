@@ -184,7 +184,10 @@ uv run pytest -m e2e -v
 # LIBRARY_TEST_POSTGRES_URL); not part of the default run
 uv run pytest -m postgres -v
 
-# Select a suite by marker: unit, integration, security, concurrency, e2e, postgres
+# Contract tests: Schemathesis checks the API against its own OpenAPI document (not part of the default run)
+uv run pytest -m contract -v
+
+# Select a suite by marker: unit, integration, security, concurrency, contract, e2e, postgres
 uv run pytest -m "unit or integration"
 
 # All tests with coverage report (fails below 90%, branch coverage on)
@@ -257,6 +260,7 @@ library/
 ├── tests/
 │   ├── unit/                # Service-layer tests with mocked DB
 │   ├── integration/         # HTTP tests with in-memory SQLite, written against the API clients
+│   ├── contract/            # Schemathesis: the API against its own OpenAPI document
 │   └── support/             # API clients, payload builders and problem assertions for the tests
 ├── .github/workflows/
 │   ├── ci.yml               # Run tests on every push/PR

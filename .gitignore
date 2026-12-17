@@ -26,6 +26,9 @@ htmlcov/
 # mutmut (mutation testing) working copy and results
 mutants/
 
+# Hypothesis example database (contract tests)
+.hypothesis/
+
 # SQLite database files
 *.db
 *.db.bak
