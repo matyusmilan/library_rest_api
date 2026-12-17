@@ -11,10 +11,9 @@ from hypothesis import HealthCheck, settings
 from schemathesis.generation.meta import CoverageScenario
 from schemathesis.specs.openapi.checks import positive_data_acceptance
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base, get_db
+from app.database import Base
 from app.main import create_app
 
 schema = schemathesis.pytest.from_fixture("api_schema")
@@ -25,17 +24,7 @@ def _build_app() -> FastAPI:
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     Base.metadata.create_all(bind=engine)
-    sessions = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-    def get_test_db():
-        db = sessions()
-        try:
-            yield db
-        finally:
-            db.close()
-
     app = create_app(configure_telemetry=False, db_engine=engine)
-    app.dependency_overrides[get_db] = get_test_db
     return app
 
 

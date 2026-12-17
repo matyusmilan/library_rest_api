@@ -1,39 +1,38 @@
 """Unit tests for the production database module: the get_db dependency and the URL setting.
 
-Integration tests replace get_db with an in-memory override, so these tests
-are the only place where the real dependency is exercised.
+The session factory comes from the running app (`app.state.session_factory`), so these tests
+use a stand-in request.
 """
 
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from app.database import get_database_url, get_db
 
 
+def _request_with(session):
+    state = SimpleNamespace(session_factory=lambda: session)
+    return SimpleNamespace(app=SimpleNamespace(state=state))
+
+
 def test_get_db_yields_session_and_closes_it():
     session = MagicMock()
-    with patch("app.database.SessionLocal", return_value=session):
-        dependency = get_db()
-
-        assert next(dependency) is session
-        session.close.assert_not_called()
-
-        with pytest.raises(StopIteration):
-            next(dependency)
-
+    dependency = get_db(_request_with(session))
+    assert next(dependency) is session
+    session.close.assert_not_called()
+    with pytest.raises(StopIteration):
+        next(dependency)
     session.close.assert_called_once()
 
 
 def test_get_db_closes_session_when_request_fails():
     session = MagicMock()
-    with patch("app.database.SessionLocal", return_value=session):
-        dependency = get_db()
-        next(dependency)
-
-        with pytest.raises(RuntimeError):
-            dependency.throw(RuntimeError("request failed"))
-
+    dependency = get_db(_request_with(session))
+    next(dependency)
+    with pytest.raises(RuntimeError):
+        dependency.throw(RuntimeError("request failed"))
     session.close.assert_called_once()
 
 

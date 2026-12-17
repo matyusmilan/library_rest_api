@@ -17,10 +17,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base, get_db
+from app.database import Base
 from app.main import create_app
 from tests.support.builders import book_payload, borrower_payload
 from tests.support.clients import BookClient, BorrowerClient, HealthClient
@@ -82,17 +81,7 @@ def database_engine(request, tmp_path) -> Generator[Engine, None, None]:
 @pytest.fixture
 def backend_client(database_engine: Engine) -> Generator[TestClient, None, None]:
     """A TestClient on `database_engine`. A module opts in by overriding `client` with it."""
-    sessions = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
-
-    def get_test_db():
-        db = sessions()
-        try:
-            yield db
-        finally:
-            db.close()
-
     app = create_app(configure_telemetry=False, db_engine=database_engine)
-    app.dependency_overrides[get_db] = get_test_db
     with TestClient(app) as test_client:
         yield test_client
 
@@ -108,17 +97,7 @@ def client() -> TestClient:
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,  # single connection shared across threads
     )
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-    def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
     app = create_app(configure_telemetry=False, db_engine=engine)
-    app.dependency_overrides[get_db] = override_get_db
 
     with TestClient(app) as c:
         yield c

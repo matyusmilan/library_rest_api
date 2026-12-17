@@ -2,6 +2,7 @@ import os
 import sqlite3
 from collections.abc import Generator
 
+from fastapi import Request
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -30,16 +31,18 @@ def _connect_args(url: str) -> dict:
 
 engine = create_engine(get_database_url(), connect_args=_connect_args(get_database_url()))
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
 
 class Base(DeclarativeBase):
     pass
 
 
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency that provides a database session per request."""
-    db = SessionLocal()
+def create_session_factory(bind: Engine) -> sessionmaker[Session]:
+    return sessionmaker(autocommit=False, autoflush=False, bind=bind)
+
+
+def get_db(request: Request) -> Generator[Session, None, None]:
+    """FastAPI dependency that provides a session on the engine of the running app."""
+    db = request.app.state.session_factory()
     try:
         yield db
     finally:

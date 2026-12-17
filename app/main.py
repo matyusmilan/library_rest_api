@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from sqlalchemy import Engine
 
-from app.database import Base, engine
+from app.database import Base, create_session_factory, engine
 from app.error_handlers import register_error_handlers
 from app.routers import books, borrowers, health
 from app.schemas.problem import BAD_REQUEST_PROBLEM_RESPONSE, VALIDATION_PROBLEM_RESPONSE
@@ -35,6 +35,7 @@ def create_app(configure_telemetry: bool = True, db_engine: Engine | None = None
         responses={400: BAD_REQUEST_PROBLEM_RESPONSE, 422: VALIDATION_PROBLEM_RESPONSE},
     )
     app.state.engine = db_engine or engine
+    app.state.session_factory = create_session_factory(app.state.engine)
     app.state.shutdown_telemetry = shutdown_telemetry
 
     app.include_router(books.router)
