@@ -23,6 +23,7 @@ class Loan(Base):
             "borrower_id",
             unique=True,
             sqlite_where=text("returned_at IS NULL"),
+            postgresql_where=text("returned_at IS NULL"),
         ),
     )
 

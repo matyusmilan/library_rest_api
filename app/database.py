@@ -23,10 +23,12 @@ def _enable_sqlite_foreign_keys(dbapi_connection, connection_record) -> None:
         cursor.close()
 
 
-engine = create_engine(
-    get_database_url(),
-    connect_args={"check_same_thread": False},  # required for SQLite with FastAPI
-)
+def _connect_args(url: str) -> dict:
+    # SQLite connections are used from FastAPI's worker threads.
+    return {"check_same_thread": False} if url.startswith("sqlite") else {}
+
+
+engine = create_engine(get_database_url(), connect_args=_connect_args(get_database_url()))
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

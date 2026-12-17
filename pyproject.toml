@@ -22,6 +22,8 @@ dev = [
     "httpx2==2.16.2",
     "bandit>=1.9.4",
     "mutmut>=3.10.0",
+    "psycopg[binary]>=3.3.10",
+    "testcontainers[postgresql]>=4.15.0",
 ]
 
 [tool.ruff]
@@ -44,8 +46,9 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not e2e'"  # e2e starts a real server: run it with `-m e2e`
+addopts = "-m 'not e2e and not postgres'"  # opt in with `-m e2e` or `-m postgres`
 markers = [
+    "postgres: needs a PostgreSQL server (Testcontainers or LIBRARY_TEST_POSTGRES_URL)",
     "unit: service layer with a mocked database",
     "integration: HTTP stack in-process with an in-memory database",
     "security: input validation and injection resistance",

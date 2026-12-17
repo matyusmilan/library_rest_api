@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.database import get_db
+from app.database import Base, get_db
 from app.main import create_app
 
 ROUNDS = 15
@@ -28,11 +28,22 @@ WORKERS = 8
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(params=["sqlite", pytest.param("postgresql", marks=pytest.mark.postgres)])
+def engine(request, tmp_path):
+    """The same scenarios run on both backends, so their differences are visible."""
+    if request.param == "sqlite":
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'concurrency.db'}", connect_args={"check_same_thread": False}
+        )
+    else:
+        engine = create_engine(request.getfixturevalue("postgres_url"), pool_size=WORKERS)
+    yield engine
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
 @pytest.fixture
-def file_client(tmp_path):
-    engine = create_engine(
-        f"sqlite:///{tmp_path / 'concurrency.db'}", connect_args={"check_same_thread": False}
-    )
+def file_client(engine):
     sessions = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
     def get_test_db():
@@ -46,7 +57,6 @@ def file_client(tmp_path):
     app.dependency_overrides[get_db] = get_test_db
     with TestClient(app) as client:
         yield client
-    engine.dispose()
 
 
 @pytest.fixture

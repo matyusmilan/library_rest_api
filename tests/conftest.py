@@ -10,7 +10,8 @@ Every test is marked after the folder it lives in (`unit`, `integration`, `secur
 `concurrency`, `e2e`), so a suite can be selected with `-m`.
 """
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from tests.support.builders import book_payload, borrower_payload
 from tests.support.clients import BookClient, BorrowerClient, HealthClient
 
 TEST_DATABASE_URL = "sqlite://"  # pure in-memory, no file
+POSTGRES_URL_VARIABLE = "LIBRARY_TEST_POSTGRES_URL"  # CI sets it to a service container
 SUITES = {"unit", "integration", "security", "concurrency", "e2e"}
 TESTS_ROOT = Path(__file__).parent
 
@@ -34,6 +36,29 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         suite = item.path.relative_to(TESTS_ROOT).parts[0]
         if suite in SUITES:
             item.add_marker(getattr(pytest.mark, suite))
+
+
+@pytest.fixture(scope="session")
+def postgres_url() -> Generator[str, None, None]:
+    """URL of a PostgreSQL server: from the environment (CI service) or a Testcontainers one.
+
+    Skips the test when neither is available, so a machine without Docker still passes.
+    """
+    url = os.environ.get(POSTGRES_URL_VARIABLE)
+    if url:
+        yield url
+        return
+    try:
+        from testcontainers.community.postgres import PostgresContainer
+
+        container = PostgresContainer("postgres:17", driver="psycopg")
+        container.start()
+    except Exception as error:  # Docker missing or not running
+        pytest.skip(f"PostgreSQL is not available: {error}")
+    try:
+        yield container.get_connection_url()
+    finally:
+        container.stop()
 
 
 @pytest.fixture
