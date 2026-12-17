@@ -111,15 +111,6 @@ URL from `LIBRARY_DATABASE_URL`, the health endpoints, and flushing the telemetr
   use the module-level engine unless `get_db` is overridden. The test fixtures always override
   it, which hides this. `get_db` should take its engine from the app.
 
-## 6. Contract tests: stateful mode
-**Stateless part done.** `tests/contract/` (Schemathesis) checks every endpoint against the OpenAPI
-document, see [TESTING.md](TESTING.md).
-**Stateful part done.** OpenAPI `links` (`app/routers/links.py`) let Schemathesis chain create, read,
-borrow, return and delete in one sequence.
-**Still open:**
-- `PATCH /books/available` answers `422`, not `405`, because it matches `/{book_id}`. The contract
-  suite switches the `unsupported_method` check off for this reason.
-
 ## Other known gaps
 
 None of these is urgent. Each is a real limit, found while building this.

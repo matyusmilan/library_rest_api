@@ -311,6 +311,7 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_invalid_query_parameter_is_a_problem_document` | `?limit=0` | `loc` is `["query", "limit"]` |
 | `test_unknown_route_is_a_problem_document` | `GET /nope` | `404`, `type` `about:blank`, `title` `Not Found` |
 | `test_method_not_allowed_keeps_the_allow_header` | `DELETE /borrowers/` | `405` problem document, and the `Allow` header is kept |
+| `test_writing_to_the_available_list_is_405_not_a_book_id_error` | `PATCH` and `DELETE /books/available` | `405`, `Allow: GET`, not the `422` of the `/{book_id}` route |
 | `test_unexpected_error_is_a_generic_problem_document` | the session dependency raises | `500`, generic `detail`, the exception text is not exposed |
 | `test_status_member_matches_the_http_status` | four different errors | `status` in the body equals the HTTP status |
 | `test_openapi_documents_the_validation_problem_not_the_old_default` | `GET /openapi.json` | The `422` response is documented as `application/problem+json` only |
@@ -587,7 +588,6 @@ Settings and exceptions, each with its reason:
 | Setting | Reason |
 |---|---|
 | No extra query parameters are generated | FastAPI ignores unknown query parameters on purpose |
-| The `unsupported_method` check is off | `PATCH /books/available` matches `/{book_id}` and answers `422`, not `405` |
 | `positive_data_acceptance` is off for an empty PATCH body from the "only required properties" scenario | Schemathesis builds `{}` there and ignores `minProperties: 1` |
 
 **Stateful run.** `TestStatefulApi` chains calls (create, read, edit, borrow, return, delete) along the
