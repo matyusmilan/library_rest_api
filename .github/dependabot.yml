@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # pytest 9.2.0 breaks the contract suite: AttributeError "'Function' object has no
+      # attribute '_nodeid'" (Schemathesis plugin). 9.1.0 passes. Remove this rule when a
+      # Schemathesis release supports pytest 9.2.
+      - dependency-name: "pytest"
+        versions: [">=9.2.0"]
     commit-message:
       prefix: "chore"
   - package-ecosystem: "github-actions"
