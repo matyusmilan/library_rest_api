@@ -194,6 +194,8 @@ Integration tests override `get_db`, so these are the only tests that run the re
 |---|---|
 | `test_get_db_yields_session_and_closes_it` | Yields a session and closes it when the request finishes |
 | `test_get_db_closes_session_when_request_fails` | Closes the session even when the request raises |
+| `test_database_url_defaults_to_the_local_sqlite_file` | Without `LIBRARY_DATABASE_URL` the URL is `sqlite:///./library.db` |
+| `test_database_url_is_read_from_the_environment` | `LIBRARY_DATABASE_URL` overrides the default |
 
 ### Test infrastructure (`tests/unit/test_support.py`)
 

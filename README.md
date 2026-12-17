@@ -40,6 +40,7 @@ Interactive docs (Swagger UI): `http://localhost:8000/docs`
 Alternative docs (ReDoc): `http://localhost:8000/redoc`
 
 The SQLite database file (`library.db`) is created automatically in the project directory on first run.
+To use another database, set `LIBRARY_DATABASE_URL` (a SQLAlchemy URL, for example `sqlite:////tmp/library.db`) before starting the server.
 
 ## API endpoints
 

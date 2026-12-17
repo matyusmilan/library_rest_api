@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from collections.abc import Generator
 
@@ -5,7 +6,12 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-DATABASE_URL = "sqlite:///./library.db"
+DATABASE_URL_VARIABLE = "LIBRARY_DATABASE_URL"
+DEFAULT_DATABASE_URL = "sqlite:///./library.db"
+
+
+def get_database_url() -> str:
+    return os.environ.get(DATABASE_URL_VARIABLE, DEFAULT_DATABASE_URL)
 
 
 @event.listens_for(Engine, "connect")
@@ -18,7 +24,7 @@ def _enable_sqlite_foreign_keys(dbapi_connection, connection_record) -> None:
 
 
 engine = create_engine(
-    DATABASE_URL,
+    get_database_url(),
     connect_args={"check_same_thread": False},  # required for SQLite with FastAPI
 )
 

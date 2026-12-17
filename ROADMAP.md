@@ -121,8 +121,8 @@ that has a `base_url`. The same `BookClient` and `BorrowerClient` as the other t
 unchanged. About a dozen tests: startup, configuration, a full journey, data surviving a restart,
 the `307` and `405` responses on the wire, shutdown and telemetry. No `import app` in that
 folder, so it stays black box. Run it as its own CI job.
-
-**Needs small changes in the application first:** a database URL from the environment, `get_db`
+**Needs small changes in the application first:** `get_db` taking its engine from the app, health
+endpoints, and flushing telemetry on shutdown (the database URL from `LIBRARY_DATABASE_URL` is done).
 taking its engine from the app, health endpoints, and flushing telemetry on shutdown.
 
 **Decide:** one health endpoint, or a liveness and a readiness one (readiness checks the
