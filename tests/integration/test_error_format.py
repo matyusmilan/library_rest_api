@@ -218,6 +218,14 @@ def test_method_not_allowed_keeps_the_allow_header(client):
     assert "GET" in response.headers["allow"]
 
 
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+def test_writing_to_the_available_list_is_405_not_a_book_id_error(client, method):
+    response = client.request(method, "/books/available", json={"title": "x"})
+    body = assert_problem(response, 405)
+    assert body["instance"] == "/books/available"
+    assert response.headers["allow"] == "GET"
+
+
 # ---------------------------------------------------------------------------
 # Unexpected errors (500)
 # ---------------------------------------------------------------------------

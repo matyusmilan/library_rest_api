@@ -9,7 +9,7 @@ import schemathesis
 from fastapi import FastAPI
 from hypothesis import HealthCheck, settings
 from schemathesis.generation.meta import CoverageScenario
-from schemathesis.specs.openapi.checks import positive_data_acceptance, unsupported_method
+from schemathesis.specs.openapi.checks import positive_data_acceptance
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -65,8 +65,7 @@ def _is_empty_patch_body_from_required_only_scenario(case) -> bool:
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 def test_api_follows_its_openapi_contract(case):
-    # `PATCH /books/available` reaches the `/{book_id}` route and gets 422 instead of 405.
-    excluded_checks = [unsupported_method]
+    excluded_checks = []
     if _is_empty_patch_body_from_required_only_scenario(case):
         excluded_checks.append(positive_data_acceptance)
     case.call_and_validate(excluded_checks=excluded_checks)

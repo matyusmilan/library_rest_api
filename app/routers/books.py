@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -32,6 +32,14 @@ def list_available_books(
 ) -> list[BookResponse]:
     """Return the books that have at least one copy available to borrow."""
     return book_service.list_available_books(db, page.limit, page.offset)
+
+
+@router.api_route("/available", methods=["PATCH", "DELETE"], include_in_schema=False)
+def reject_available_write() -> None:
+    # Without this route `PATCH /books/available` reaches `/{book_id}` and answers 422.
+    raise HTTPException(
+        status.HTTP_405_METHOD_NOT_ALLOWED, "Method Not Allowed", headers={"Allow": "GET"}
+    )
 
 
 @router.get(
