@@ -514,6 +514,28 @@ database. Payloads tested: `' OR '1'='1`, `'; DROP TABLE books;--`,
 
 ---
 
+## End-to-End Tests — Real Server
+
+`tests/e2e/`, run with `uv run pytest -m e2e`; the default `pytest` run skips them. Each test starts
+`uvicorn asgi:app` as a subprocess on a free port, with `LIBRARY_DATABASE_URL` pointing to a
+temporary file, and waits until `/health/ready` answers. The tests only use HTTP (no `import app`)
+and the same clients and arrange fixtures as the other suites, over an `httpx2.Client` that does
+not follow redirects. `tests/e2e/server.py` holds the `Server` helper (start, SIGTERM stop, restart,
+the log file).
+
+| Test | What it verifies |
+|---|---|
+| `test_liveness_answers_on_a_real_server` / `test_readiness_answers_on_a_real_server` | Both health endpoints answer `200` over a real socket |
+| `test_server_starts_from_the_asgi_entry_point` | The real entry point starts, and the log shows the startup |
+| `test_database_comes_from_the_environment` | Data written through the API lands in the file named by `LIBRARY_DATABASE_URL` |
+| `test_collection_url_without_trailing_slash_redirects_with_307` | `GET /books` answers `307` to `/books/` and the client sees it |
+| `test_create_book_returns_201_with_a_relative_location_header` | `Location` is `/books/{id}` |
+| `test_unknown_route_is_a_problem_document` | `404`, type `about:blank`, `instance` is the path |
+| `test_wrong_method_is_a_405_problem_document_with_an_allow_header` | `405` with an `Allow` header |
+| `test_domain_error_travels_as_problem_json` | `404 book-not-found` with `application/problem+json` |
+| `test_borrow_and_return_journey` | Borrow, list held books, return and history through the wire |
+| `test_a_second_borrow_by_the_same_reader_is_refused` | `409` on a second copy for the same reader |
+
 ## Static Security Analysis
 
 **Tool**: [Bandit](https://bandit.readthedocs.io/)  

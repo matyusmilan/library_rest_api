@@ -177,6 +177,9 @@ uv run pytest tests/integration/ -v
 uv run pytest tests/security/ -v
 uv run pytest tests/concurrency/ -v
 
+# End-to-end: a real uvicorn subprocess with a temporary database (not part of the default run)
+uv run pytest -m e2e -v
+
 # Select a suite by marker: unit, integration, security, concurrency, e2e
 uv run pytest -m "unit or integration"
 

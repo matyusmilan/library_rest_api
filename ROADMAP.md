@@ -120,6 +120,8 @@ that has a `base_url`. The same `BookClient` and `BorrowerClient` as the other t
 unchanged. About a dozen tests: startup, configuration, a full journey, data surviving a restart,
 the `307` and `405` responses on the wire, shutdown and telemetry. No `import app` in that
 folder, so it stays black box. Run it as its own CI job.
+**Done so far:** the `tests/e2e/` suite (startup, health, HTTP protocol, a lending journey) and its CI job. Still to do: restart persistence, graceful shutdown, telemetry flush and configuration tests.
+
 **Needs small changes in the application first:** `get_db` taking its engine from the app, and
 flushing telemetry on shutdown (the database URL from `LIBRARY_DATABASE_URL` and the health
 endpoints are done).
