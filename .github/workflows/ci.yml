@@ -171,7 +171,9 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: allure-report-pages
+      # Only the publishing pushes to main share one queue. A pull request has its own group,
+      # so many pull requests at once (Dependabot) do not cancel each other's report.
+      group: allure-report-${{ github.event_name == 'push' && 'pages' || github.ref }}
       cancel-in-progress: false
     env:
       ALLURE_VERSION: "2.46.2"
