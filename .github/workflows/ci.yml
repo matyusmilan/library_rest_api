@@ -37,7 +37,7 @@ jobs:
         run: uv run pytest tests/concurrency/ -v --tb=short --alluredir=allure-results
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-test
           path: allure-results
@@ -50,7 +50,7 @@ jobs:
           --cov=app --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage.xml
@@ -88,7 +88,7 @@ jobs:
         run: uv run pytest -m postgres -v --tb=short --alluredir=allure-results
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-postgres
           path: allure-results
@@ -112,7 +112,7 @@ jobs:
         run: uv run pytest -m e2e -v --tb=short --alluredir=allure-results
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-e2e
           path: allure-results
@@ -135,7 +135,7 @@ jobs:
         run: uv run pytest -m contract -v --tb=short --alluredir=allure-results
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-contract
           path: allure-results
@@ -158,7 +158,7 @@ jobs:
         run: uv run pytest -m property -v --tb=short --alluredir=allure-results
       - name: Upload Allure results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-results-property
           path: allure-results
@@ -231,7 +231,7 @@ jobs:
           print(f"| {s['passed']} | {s['failed']} | {s['broken']} | {s['skipped']} | {s['total']} |")
           PY
       - name: Upload the report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-report
           path: allure-report
