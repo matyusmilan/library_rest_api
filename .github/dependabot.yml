@@ -14,7 +14,8 @@ updates:
     commit-message:
       prefix: "chore"
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # The workflows, and the composite action in .github/actions/setup.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: "weekly"
     commit-message:

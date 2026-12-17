@@ -100,7 +100,7 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | Local, opt-in | `-m property`, `-m postgres`, `-m contract`, `-m e2e` | When the related area changes |
 | Local, slow | `uv run mutmut run` (2 to 3 minutes) | After a change in `app/` or its tests, and before and after a test refactoring |
 | CI `test` | Unit, integration and security in parallel, concurrency serial, then a coverage run in parallel | Every push and pull request |
-| CI `postgres`, `e2e`, `contract`, `property` | One job per opt-in suite | Every push and pull request |
+| CI `postgres`, and `suites` (a matrix of `e2e`, `contract`, `property`) | One job per opt-in suite | Every push and pull request |
 | CI lint | Ruff (lint and format), Bandit and the pre-commit hooks (English-only text, `uv.lock` check, YAML and TOML) | Every push and pull request |
 | CI audit | `uv audit`: known vulnerabilities in `uv.lock`. Dependabot proposes the fix as a pull request | Every push and pull request, and weekly |
 | CI `report` | Merges the results of all jobs into one Allure report: artifact and run summary every time, GitHub Pages with history on `main` | After the other jobs, also when one of them failed |

@@ -1,0 +1,90 @@
+name: Allure report
+# Called from ci.yml after the test jobs: merges their results into one report, uploads it, and
+# publishes it to GitHub Pages on a push to main.
+on:
+  workflow_call:
+jobs:
+  report:
+    name: Allure report
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      # Only the publishing pushes to main share one queue. A pull request has its own group,
+      # so many pull requests at once (Dependabot) do not cancel each other's report.
+      group: allure-report-${{ github.event_name == 'push' && 'pages' || github.ref }}
+      cancel-in-progress: false
+    env:
+      ALLURE_VERSION: "2.46.2"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Download the results of every job
+        uses: actions/download-artifact@v8
+        with:
+          pattern: allure-results-*
+          path: allure-results
+          merge-multiple: true
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install the Allure command line
+        run: |
+          base="https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/${ALLURE_VERSION}"
+          curl -sSfLo allure.zip "${base}/allure-commandline-${ALLURE_VERSION}.zip"
+          echo "$(curl -sSf "${base}/allure-commandline-${ALLURE_VERSION}.zip.sha1")  allure.zip" | sha1sum -c -
+          unzip -q allure.zip
+          echo "$PWD/allure-${ALLURE_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Describe the run
+        run: |
+          cp .github/allure/categories.json allure-results/
+          {
+            echo "Python=3.12"
+            echo "Databases=SQLite (default), PostgreSQL 17 (postgres suite)"
+            echo "Branch=${GITHUB_REF_NAME}"
+            echo "Commit=${GITHUB_SHA}"
+            echo "Run=${GITHUB_RUN_NUMBER}"
+          } > allure-results/environment.properties
+      - name: Load the history of earlier reports
+        if: github.event_name == 'push'
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git clone -q --depth 1 --branch gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" previous-report
+            if [ -d previous-report/history ]; then
+              cp -r previous-report/history allure-results/history
+            fi
+            rm -rf previous-report
+          fi
+      - name: Generate the report
+        run: allure generate allure-results -o allure-report --clean
+      - name: Write the summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          s = json.load(open("allure-report/widgets/summary.json"))["statistic"]
+          print("### Allure report")
+          print("| Passed | Failed | Broken | Skipped | Total |")
+          print("|---|---|---|---|---|")
+          print(f"| {s['passed']} | {s['failed']} | {s['broken']} | {s['skipped']} | {s['total']} |")
+          PY
+      - name: Upload the report
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-report
+          path: allure-report
+      - name: Publish to GitHub Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan gh-pages-new
+          git rm -rfq --cached .
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name allure-report -exec rm -rf {} +
+          cp -r allure-report/. .
+          rm -rf allure-report
+          touch .nojekyll
+          git add -A
+          git commit -qm "chore: Allure report for ${GITHUB_SHA::7}"
+          git push -f origin gh-pages-new:gh-pages
