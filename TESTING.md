@@ -535,6 +535,11 @@ the log file).
 | `test_domain_error_travels_as_problem_json` | `404 book-not-found` with `application/problem+json` |
 | `test_borrow_and_return_journey` | Borrow, list held books, return and history through the wire |
 | `test_a_second_borrow_by_the_same_reader_is_refused` | `409` on a second copy for the same reader |
+| `test_books_borrowers_and_loans_survive_a_restart` | After a restart the book, its copy count, the borrower and the open loan are all still there |
+| `test_the_lending_rules_still_hold_after_a_restart` | A second borrow is still `409` and the return still works, so the unique index and counters survived |
+| `test_a_restart_does_not_recreate_or_clear_existing_tables` | Two restarts in a row leave the data untouched (`create_all` does not wipe tables) |
+| `test_sigterm_shuts_the_server_down_gracefully` | The log shows the application shutdown and the end of the process; the exit code is `-15` (uvicorn re-raises SIGTERM after a clean shutdown), not `-9` |
+| `test_a_stopped_server_refuses_connections` | After the stop no request is answered |
 
 ## Static Security Analysis
 
