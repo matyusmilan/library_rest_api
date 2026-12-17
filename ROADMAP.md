@@ -10,7 +10,7 @@ would involve. Nothing here is started.
 | 2 | [Due dates and late returns](#2-due-dates-and-late-returns) | Medium | No (new fields) | Yes |
 | 3 | [API versioning](#3-api-versioning) | Small | Yes (every URL) | No |
 | 4 | [Authentication and authorisation](#4-authentication-and-authorisation) | Large | Yes (`borrow` and `return` bodies) | Yes |
-| 5 | [End-to-end tests against a real server](#5-end-to-end-tests-against-a-real-server) | Medium | No | No (small app changes first) |
+| 5 | [End-to-end tests against a real server](#5-end-to-end-tests-against-a-real-server) | Small (what is left) | No | No |
 
 **Suggested order: 1, 2, 3, 4.** Item 5 is independent and can be done at any time. Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
@@ -97,36 +97,19 @@ a check that a member cannot read or change another member's loans. Keep the Ban
 
 ## 5. End-to-end tests against a real server
 
-**Today:** every integration test runs the application in-process through `TestClient`. There is
-no network, no `uvicorn`, and the real entry point (`asgi.py`) with its default configuration
-is never started by a test.
+**Done.** The `tests/e2e/` suite starts `uvicorn asgi:app` as a subprocess and covers startup,
+configuration, the health endpoints, the `307` and `405` responses on the wire, a lending journey,
+data surviving a restart, graceful shutdown and the telemetry flush. It has its own CI job and is
+described in [TESTING.md](TESTING.md). Writing it led to three application changes: the database
+URL from `LIBRARY_DATABASE_URL`, the health endpoints, and flushing the telemetry on shutdown.
 
-**What in-process tests cannot show.** Found by starting a real `uvicorn` by hand:
-- `GET /books` without the trailing slash answers `307` to `/books/`. `TestClient` follows the
-  redirect silently, so no test sees it, and the trailing slash is not a documented rule.
-- The database path is relative to the server's working directory (`sqlite:///./library.db`),
-  and there is no environment configuration, so a separate test database is not possible without
-  a trick.
+**Still open, found on the way:**
+- `GET /books` without the trailing slash answers `307` to `/books/`. The suite pins this
+  behaviour, but the trailing slash is not a documented rule. Decide whether it stays a rule or
+  both URL forms are accepted.
 - `create_app(db_engine=...)` creates the tables on the engine it is given, but requests still
   use the module-level engine unless `get_db` is overridden. The test fixtures always override
-  it, which hides this.
-- After `SIGTERM` the server shuts down cleanly (and exits with `-15`), but a borrow made just
-  before it printed neither its span nor its metric, so the telemetry buffer seems not to be
-  flushed on shutdown. This was seen in one run; an end-to-end test should confirm it.
-
-**Approach:** a thin `tests/e2e/` suite that starts `uvicorn` as a subprocess on a free port with
-a temporary database, waits for readiness by polling, and talks to it with an `httpx2.Client`
-that has a `base_url`. The same `BookClient` and `BorrowerClient` as the other tests work
-unchanged. About a dozen tests: startup, configuration, a full journey, data surviving a restart,
-the `307` and `405` responses on the wire, shutdown and telemetry. No `import app` in that
-folder, so it stays black box. Run it as its own CI job.
-**Done so far:** the `tests/e2e/` suite (startup, health, HTTP protocol, a lending journey, restart persistence, graceful shutdown) and its CI job. Still to do: telemetry flush and configuration tests (restart persistence and graceful shutdown are covered).
-
-**Needs small changes in the application first:** `get_db` taking its engine from the app, and
-flushing telemetry on shutdown (the database URL from `LIBRARY_DATABASE_URL` and the health
-endpoints are done).
-
-**Decide:** whether the `307` stays as a documented rule or both URL forms are accepted.
+  it, which hides this. `get_db` should take its engine from the app.
 
 ## Other known gaps
 

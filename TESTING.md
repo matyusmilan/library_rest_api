@@ -354,6 +354,7 @@ be set only once per process and pytest may run more than once in one process.
 | `test_borrow_increments_the_counter_by_one_per_loan` | `books.borrowed_total` grows by exactly 1, under the book and borrower attributes |
 | `test_the_counter_is_a_monotonic_sum_with_the_documented_name_unit_and_description` | The counter's name, unit (`1`), description, and that it only grows |
 | `test_failed_borrow_marks_the_span_as_error_and_is_not_counted` | A `404` borrow: the span has an ERROR status naming `BookNotFoundError` and an `exception` event, and nothing is counted |
+| `test_telemetry_is_flushed_when_the_application_shuts_down` | The lifespan calls `app.state.shutdown_telemetry` when the application stops (the real `configure_otel` is covered by the e2e tests) |
 
 ### Update and delete (`tests/integration/test_update_delete_api.py`)
 
@@ -540,6 +541,10 @@ the log file).
 | `test_a_restart_does_not_recreate_or_clear_existing_tables` | Two restarts in a row leave the data untouched (`create_all` does not wipe tables) |
 | `test_sigterm_shuts_the_server_down_gracefully` | The log shows the application shutdown and the end of the process; the exit code is `-15` (uvicorn re-raises SIGTERM after a clean shutdown), not `-9` |
 | `test_a_stopped_server_refuses_connections` | After the stop no request is answered |
+| `test_a_borrow_span_is_flushed_on_shutdown` | A borrow made just before the stop shows up as a `book.borrow` span in the server output: the span buffer is flushed on shutdown |
+| `test_the_borrow_metric_is_flushed_on_shutdown` | The same for the `books.borrowed_total` metric, which is otherwise exported only every 15 seconds |
+| `test_two_servers_with_different_databases_do_not_share_data` | `LIBRARY_DATABASE_URL` decides which file a server uses |
+| `test_an_unusable_database_url_stops_the_server_at_startup` | A database path that cannot be opened makes the server exit at startup (fail fast) |
 
 ## Static Security Analysis
 
