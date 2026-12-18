@@ -13,6 +13,7 @@ would involve. Nothing here is started.
 | 5 | [Performance tests (Locust)](#5-performance-tests-locust) | Medium | No | No |
 | 6 | [Reliability and fault injection](#6-reliability-and-fault-injection) | Medium | Maybe (a new `503` response) | No |
 | 7 | [Test client coverage check](#7-test-client-coverage-check) | Small | No | No |
+| 8 | [Mutation testing in CI](#8-mutation-testing-in-ci) | Small | No | No |
 
 **Suggested order: 1, 2, 3, 4.** Migrations come first because due dates change the schema and
 need existing loans to be filled in. Versioning comes before authentication because
@@ -277,6 +278,63 @@ suite.
 1. Link through the `REQUESTS` table (proposed), a decorator, or the operation id?
 2. In `test_openapi.py` (proposed) or `test_support.py`?
 3. Should an allow-list exist from the start, or only when a real case appears?
+
+## 8. Mutation testing in CI
+
+**Today:** `uv run mutmut run` is a local gate by agreement. Nothing runs it, so nothing notices
+when it goes wrong. This already happened: the documented 496 of 496 had silently become 9
+surviving mutants and 44 without a test after the code grew (see "Mutation testing" in
+`TESTING.md`). The score in four documents was wrong until somebody measured it again by hand.
+
+**Approach**
+- A separate workflow, `.github/workflows/mutation.yml`, that uses the shared `setup` action and
+  runs `uv run mutmut run --max-children "$(nproc)"`. Never combined with `pytest-xdist`, and
+  always from a clean checkout: a cached `mutants/` folder checks mutants against too few tests,
+  as the steering file warns.
+- **`mutmut run` does not fail on survivors.** It exits non-zero only on its own errors. The gate
+  has to read `uv run mutmut results`, which lists every mutant that was not killed (`survived`,
+  `no tests`, `timeout`, `suspicious`), and fail the job when the list is not empty. The list goes
+  into the run summary so the cause is visible without opening the log, and into an artifact.
+- The score (killed of total) is written to the run summary as well, so the number in the
+  documents can be compared with a measured one.
+- The runner has about half the cores of the development machine, so expect 5 to 8 minutes
+  instead of about 3. Measure it on the first run.
+
+**Dilemmas**
+- **When to run.** Options: weekly only; on every pull request; on pull requests that touch
+  `app/**`, `tests/**`, `pyproject.toml` or `uv.lock`; or a mix. Weekly alone is cheap, but a
+  survivor is found days after the change that caused it. A path-filtered pull request run finds
+  it before the merge. Dependency pull requests matter too: a new SQLAlchemy or pytest version can
+  change which mutants survive. Proposal: start with weekly plus `workflow_dispatch`, measure the
+  run time, then add the path-filtered pull request trigger if it stays under about 10 minutes.
+- **Threshold.** Zero survivors, or a percentage? Zero keeps the discipline the project already
+  has (a gap gets a test, an equivalent mutant gets a `# pragma: no mutate` with a reason).
+  A percentage would let the score slide. Proposal: zero.
+- **Flaky mutants.** The concurrency tests use real threads, and a loaded runner could make a
+  mutant time out or survive by chance. Options: retry only the failing mutants once
+  (`mutmut run <names>`) before failing, or fail at once and treat a repeat as a real finding.
+  Proposal: fail at once, and add a retry only if a false alarm actually happens.
+- **Where the number lives.** `README.md`, `TESTING.md`, `TEST_STRATEGY.md` and the steering file
+  all quote a score. Proposal: keep the exact figure only in `TESTING.md` with the date, and say
+  "all mutants are killed, checked weekly in CI" elsewhere, so it cannot go stale in four places.
+- **Reporting.** A mutation result is not a pytest result, so it does not belong in the Allure
+  report. The run summary and the artifact are enough.
+- **Telling someone.** A failed scheduled run emails the repository owner. Opening an issue
+  automatically is possible, but one more mechanism to maintain. Proposal: email only.
+
+**Proof that it works:** weaken one test on purpose (remove an assertion that kills a mutant) on
+a branch and check that the job fails and names the surviving mutant. Do it once by hand.
+
+**Done when:** the workflow runs on schedule and on demand and is green on `main`; the weakened
+test makes it fail; the "Mutation testing is not in CI yet" paragraph in `TEST_STRATEGY.md` and
+its row in the "Known limits" are replaced by a description of the gate; the CI section of the
+steering file lists the workflow.
+
+**Decide:**
+1. Weekly and manual first, with the pull request trigger added after measuring (proposed), or
+   the path-filtered pull request trigger from the start?
+2. Zero survivors as the gate (proposed)?
+3. Quote the exact score only in `TESTING.md` (proposed), or keep it in every document?
 
 ## Other known gaps
 
