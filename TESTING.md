@@ -2,7 +2,7 @@
 
 The reasoning behind the levels and the decisions is in [TEST_STRATEGY.md](TEST_STRATEGY.md).
 
-The default run has 362 tests: 106 unit, 187 integration, 64 security and 5 concurrency tests.
+The default run has 398 tests: 138 unit, 191 integration, 64 security and 5 concurrency tests.
 Four more suites are opt-in, because they are slower or need more than the default setup:
 
 | Suite | Marker | Tests | Section |
@@ -208,6 +208,23 @@ real database or network is involved. They are fast and deterministic.
 | `test_book_update_rejects_a_null_field` / `test_borrower_update_rejects_a_null_field` | A sent `null` is rejected for every field (it would be ambiguous) |
 | `test_book_update_applies_the_same_field_rules_as_create` / `test_borrower_update_applies_the_same_field_rules_as_create` | Invalid ISBN, name or email, and out-of-range `total_copies` are rejected as on create |
 
+### Borrower e-mail (`tests/unit/test_borrower_schemas.py`)
+
+The e-mail rule is one pattern (`EMAIL_PATTERN`) that the API enforces and OpenAPI documents. It
+replaces `EmailStr`: Schemathesis found that a schema-valid address such as `0@0.test` was refused
+because `email-validator` rejects reserved domains, so the API was stricter than its own document.
+A negative lookahead could express that exclusion, but it cannot be generated from and the Rust
+regex engine of pydantic does not support it, so the rule is a plain pattern.
+
+| Test | What it verifies |
+|---|---|
+| `test_email_in_the_documented_form_is_accepted` (7 cases) | Plain, dotted, `+ _ % -` in the local part, the reserved `.test` and `.invalid` TLDs, a hyphen inside a label, a 63-character label |
+| `test_email_outside_the_documented_form_is_rejected` (20 cases) | No `@`, no domain or local part, no dot or a one-letter or numeric TLD, spaces, leading, trailing and double dots, hyphen at the edge of a label, an empty or 64-character label, two `@`, non-ASCII, a trailing newline, 255 characters |
+| `test_email_of_254_characters_is_accepted` | The upper length boundary |
+| `test_domain_is_lower_cased_and_local_part_keeps_its_case` | `Alice.Smith@EXAMPLE.Com` is stored as `Alice.Smith@example.com` |
+| `test_update_lower_cases_the_domain_too` / `test_update_rejects_an_email_outside_the_documented_form` | `PATCH` follows the same rule as create |
+| `test_every_address_the_pattern_describes_is_accepted` | Hypothesis generates addresses from the pattern itself: all must be accepted. The documentation and the behaviour cannot drift apart |
+
 ### Loan Service (`tests/unit/test_loan_service.py`)
 
 The borrow and return rules. Atomicity under concurrent requests is covered by the
@@ -312,6 +329,9 @@ using FastAPI's `TestClient` backed by a fresh in-memory SQLite database per tes
 | `test_create_borrower_returns_201_with_borrower` | `POST /borrowers/` | 201 | Response body contains correct fields |
 | `test_create_borrower_sets_location_header_to_the_new_borrower` | `POST /borrowers/` | 201 | `Location` is `/borrowers/{id}` and resolves to the created borrower |
 | `test_create_borrower_duplicate_email_returns_409` | `POST /borrowers/` | 409 | Duplicate email rejected |
+| `test_create_borrower_duplicate_email_differing_only_in_domain_case_returns_409` | `POST /borrowers/` | 409 | The domain is case-insensitive, so `Pat@X.com` and `Pat@x.com` are one address |
+| `test_create_borrower_stores_the_domain_in_lower_case` | `POST /borrowers/` | 201 | The stored e-mail has a lower-case domain |
+| `test_update_borrower_email_duplicate_differing_only_in_domain_case_returns_409` | `PATCH /borrowers/{id}` | 409 | The same rule on update |
 | `test_create_borrower_invalid_email_returns_422` | `POST /borrowers/` | 422 | Malformed email rejected |
 | `test_create_borrower_missing_name_returns_422` | `POST /borrowers/` | 422 | Missing required field rejected |
 | `test_get_borrower_success` | `GET /borrowers/{id}` | 200 | Returns correct borrower |
@@ -405,6 +425,7 @@ Every error is an RFC 9457 problem document (`application/problem+json`) with `t
 | `test_openapi_documents_every_error_as_a_problem_document` | Every `4xx` and `5xx` response is `application/problem+json` |
 | `test_openapi_documents_a_patch_body_as_non_null_with_at_least_one_field` | A PATCH schema has `minProperties: 1`, no `null` alternatives and `additionalProperties: false` |
 | `test_openapi_documents_the_isbn_pattern` | The ISBN property carries a `pattern` |
+| `test_openapi_documents_the_email_form_the_api_enforces` | The e-mail property carries the same `pattern` and `maxLength` 254 in create and update, and no `format` that would promise more |
 
 ### Telemetry (`tests/integration/test_telemetry.py`)
 

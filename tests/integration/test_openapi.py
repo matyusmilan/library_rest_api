@@ -112,6 +112,18 @@ def test_openapi_documents_the_isbn_pattern(client):
     assert "pattern" in isbn
 
 
+def test_openapi_documents_the_email_form_the_api_enforces(client):
+    schemas = _openapi(client)["components"]["schemas"]
+    create = schemas["BorrowerCreate"]["properties"]["email"]
+    update = schemas["BorrowerUpdate"]["properties"]["email"]
+
+    assert create["pattern"] == update["pattern"]
+    assert create["pattern"].startswith("^") and create["pattern"].endswith("$")
+    assert create["maxLength"] == update["maxLength"] == 254
+    # `format: email` would promise more than the pattern says (and Schemathesis checks it).
+    assert "format" not in create and "format" not in update
+
+
 def test_openapi_documents_the_unparsable_body_and_validation_errors_on_every_endpoint(client):
     paths = _openapi(client)["paths"]
     for path, item in paths.items():

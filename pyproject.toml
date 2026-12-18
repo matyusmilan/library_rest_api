@@ -10,7 +10,6 @@ dependencies = [
     "opentelemetry-api==1.45.2",
     "opentelemetry-sdk==1.45.2",
     "opentelemetry-instrumentation-fastapi==0.66b2",
-    "email-validator>=2.4.0",
 ]
 
 [project.optional-dependencies]

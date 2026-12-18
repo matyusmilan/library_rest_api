@@ -43,17 +43,17 @@ The levels below were chosen from this list, not the other way round.
          property (1)           generated sequences against a model
       concurrency (5) + postgres (71 runs of the same scenarios)
      security (64)              black-box input and HTTP robustness
-    integration (187)           the whole HTTP stack, in-memory SQLite
-   unit (106)                   the service layer, database mocked
+    integration (191)           the whole HTTP stack, in-memory SQLite
+   unit (138)                   the service layer, database mocked
 ```
 
-The default run is the lower five levels (362 tests, about 17 s serial). The upper levels and the
+The default run is the lower five levels (398 tests, about 17 s serial). The upper levels and the
 PostgreSQL run are **opt-in** through markers, because they are slower or need more setup.
 
 | Level | Marker | Tests | What it proves | What it cannot prove |
 |---|---|---|---|---|
-| Unit | `unit` | 106 | Business rules and the exact domain exception, in milliseconds, with the `Session` mocked | That the SQL is right. It checks the order of calls |
-| Integration | `integration` | 187 | The real HTTP stack, validation, status codes, the error format, the database constraints | Real concurrency (one connection) and PostgreSQL behaviour |
+| Unit | `unit` | 138 | Business rules and the exact domain exception, in milliseconds, with the `Session` mocked | That the SQL is right. It checks the order of calls |
+| Integration | `integration` | 191 | The real HTTP stack, validation, status codes, the error format, the database constraints | Real concurrency (one connection) and PostgreSQL behaviour |
 | Security | `security` | 64 | Boundaries, ISBN format, SQL injection, JSON and header robustness | Authentication (there is none yet) |
 | Concurrency | `concurrency` | 5 | No double lending, no lost update, delete and resize races, with real threads on a file database | Timing in every possible interleaving. It samples |
 | PostgreSQL | `postgres` | 71 | The same scenarios hold on PostgreSQL, and what the isolation level would break | Other databases |
@@ -91,6 +91,7 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | 16 | A module-level `app` | Yes; a factory | **`create_app()` factory, engine injected** | Tests pass an in-memory engine, so nothing writes `library.db`, and nothing starts at import |
 | 17 | How results are reported | Console output only; JUnit XML; Allure | **Allure, one merged report from all jobs, published to GitHub Pages with history** | A reader outside the team sees the test levels, the trend and the failure categories without opening a log. The cost: a Java-based CLI in CI (version pinned, checksum verified), and a `gh-pages` branch. The coverage run is left out, so no test is counted twice |
 | 18 | Performance and fault injection | Now; later | **Later, written down in the roadmap with the open questions** | They need decisions about the API first (for example a `503`), and a load test says little on a shared CI runner |
+| 19 | A contract tool says the API is stricter than its document | Ignore the check; relax the API; make the document say what the API does | **One e-mail pattern, enforced and documented**, and `EmailStr` removed | Schemathesis 4.36 (Dependabot PR) found that `0@0.test` is valid by the OpenAPI `format: email` but refused by `email-validator`. Ignoring the check hides the gap, and accepting reserved domains is not what we want. The pattern is the single source for both, and a Hypothesis test generates addresses from it. Cost: a narrower, ASCII-only address form and no deliverability or reserved-domain check |
 
 ## 5. How the suites run
 

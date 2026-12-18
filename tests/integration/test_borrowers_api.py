@@ -40,6 +40,36 @@ def test_create_borrower_duplicate_email_returns_409(borrower_client, make_borro
     assert response.status_code == 409
 
 
+def test_create_borrower_duplicate_email_differing_only_in_domain_case_returns_409(
+    borrower_client,
+):
+    borrower_client.create_borrower(borrower_payload(email="Pat@Case-Test.example.com"))
+
+    response = borrower_client.create_borrower(borrower_payload(email="Pat@CASE-TEST.example.com"))
+
+    assert response.status_code == 409
+
+
+def test_create_borrower_stores_the_domain_in_lower_case(borrower_client):
+    response = borrower_client.create_borrower(borrower_payload(email="Pat@Lower-Case.EXAMPLE.com"))
+
+    assert response.status_code == 201
+    assert response.json()["email"] == "Pat@lower-case.example.com"
+
+
+def test_update_borrower_email_duplicate_differing_only_in_domain_case_returns_409(
+    borrower_client, make_borrower
+):
+    make_borrower(email="Lee@Update-Case.example.com")
+    other = make_borrower()
+
+    response = borrower_client.update_borrower(
+        other["id"], {"email": "Lee@UPDATE-CASE.example.com"}
+    )
+
+    assert response.status_code == 409
+
+
 def test_create_borrower_invalid_email_returns_422(borrower_client):
     response = borrower_client.create_borrower({"name": "Bob", "email": "not-an-email"})
 

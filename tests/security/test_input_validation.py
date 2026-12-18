@@ -218,12 +218,12 @@ def test_sql_injection_in_borrower_name_does_not_crash(borrower_client):
 
 
 def test_sql_injection_in_borrower_email_does_not_crash(borrower_client):
-    """Injecting SQL into borrower email is blocked by EmailStr validation (422),
+    """Injecting SQL into borrower email is blocked by the e-mail pattern (422),
     never by a DB error (500)."""
     for payload in _SQL_PAYLOADS:
         response = borrower_client.create_borrower(borrower_payload(email=payload))
 
-        # EmailStr rejects these as malformed — we just confirm no 500
+        # the e-mail pattern rejects these as malformed — we just confirm no 500
         assert response.status_code != 500, f"500 on email payload: {payload!r}"
 
 
