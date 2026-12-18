@@ -31,7 +31,7 @@ The levels below were chosen from this list, not the other way round.
 | A borrow races a delete | Real. It happened on a real server. Medium impact | `test_concurrency.py`, a unit test of the fix, the PostgreSQL suite |
 | SQLite hides a bug that PostgreSQL shows | Real. Different locking and isolation. High impact | The `database_engine` fixture runs the same test on both |
 | A new error breaks the error contract | Likely over time. Medium impact | One test per domain error, an `assert_problem` helper, Schemathesis |
-| Weak tests that pass whatever the code does | Hidden, so it is the most dangerous. | Mutation testing (496 of 496 mutants killed) |
+| Weak tests that pass whatever the code does | Hidden, so it is the most dangerous. | Mutation testing (578 of 578 mutants killed) |
 | Injection or malformed input | Standard web risk | Security suite, Bandit, Schemathesis |
 | The documentation drifts from the API | Likely | OpenAPI tests pin the endpoint list, title and version |
 
@@ -43,17 +43,17 @@ The levels below were chosen from this list, not the other way round.
          property (1)           generated sequences against a model
       concurrency (5) + postgres (71 runs of the same scenarios)
      security (64)              black-box input and HTTP robustness
-    integration (191)           the whole HTTP stack, in-memory SQLite
-   unit (138)                   the service layer, database mocked
+    integration (197)           the whole HTTP stack, in-memory SQLite
+   unit (149)                   the service layer, database mocked
 ```
 
-The default run is the lower five levels (398 tests, about 17 s serial). The upper levels and the
+The default run is the lower five levels (415 tests, about 17 s serial). The upper levels and the
 PostgreSQL run are **opt-in** through markers, because they are slower or need more setup.
 
 | Level | Marker | Tests | What it proves | What it cannot prove |
 |---|---|---|---|---|
-| Unit | `unit` | 138 | Business rules and the exact domain exception, in milliseconds, with the `Session` mocked | That the SQL is right. It checks the order of calls |
-| Integration | `integration` | 191 | The real HTTP stack, validation, status codes, the error format, the database constraints | Real concurrency (one connection) and PostgreSQL behaviour |
+| Unit | `unit` | 149 | Business rules and the exact domain exception, in milliseconds, with the `Session` mocked | That the SQL is right. It checks the order of calls |
+| Integration | `integration` | 197 | The real HTTP stack, validation, status codes, the error format, the database constraints | Real concurrency (one connection) and PostgreSQL behaviour |
 | Security | `security` | 64 | Boundaries, ISBN format, SQL injection, JSON and header robustness | Authentication (there is none yet) |
 | Concurrency | `concurrency` | 5 | No double lending, no lost update, delete and resize races, with real threads on a file database | Timing in every possible interleaving. It samples |
 | PostgreSQL | `postgres` | 71 | The same scenarios hold on PostgreSQL, and what the isolation level would break | Other databases |
@@ -107,7 +107,9 @@ PostgreSQL run are **opt-in** through markers, because they are slower or need m
 | CI `report` | Merges the results of all jobs into one Allure report: artifact and run summary every time, GitHub Pages with history on `main` | After the other jobs, also when one of them failed |
 
 Mutation testing is not in CI yet. It is a local gate by agreement (see
-[Mutation testing](TESTING.md#mutation-testing)). Running it on a schedule is a possible next
+[Mutation testing](TESTING.md#mutation-testing)). That is a weakness, and it showed: when the score
+was measured again after the project had grown, the documented 496 of 496 had become 9 survivors
+and 44 mutants without a test, and no check had noticed. Running it on a schedule is the next
 step.
 
 ### What triggers what

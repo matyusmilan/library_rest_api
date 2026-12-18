@@ -2,7 +2,7 @@
 
 The reasoning behind the levels and the decisions is in [TEST_STRATEGY.md](TEST_STRATEGY.md).
 
-The default run has 398 tests: 138 unit, 191 integration, 64 security and 5 concurrency tests.
+The default run has 415 tests: 149 unit, 197 integration, 64 security and 5 concurrency tests.
 Four more suites are opt-in, because they are slower or need more than the default setup:
 
 | Suite | Marker | Tests | Section |
@@ -116,13 +116,15 @@ the table from the filter anyway). Equivalent mutants are marked in the code wit
 `# pragma: no mutate` and the reason. mutmut changes code inside functions only, so module-level
 definitions need their own tests (this is why the counter is built in `create_borrowed_counter`).
 
-**Current score: 496 of 496 mutants killed (100%).**
+**Current score: 578 of 578 mutants killed (100%).**
 
 | Run | Mutants | Killed | Survived |
 |---|---|---|---|
 | First run, before any change | 510 | 426 | 82 |
 | After the new tests and the equivalent-mutant marks | 483 | 482 | 1 |
 | After the health endpoints, the telemetry shutdown and the `create_app` tests | 496 | 496 | 0 |
+| Code added since then, measured again: 9 survived and 44 had no test | 580 | 527 | 9 (and 44 without tests) |
+| After the delete guard, link, session factory and connection tests | 578 | 578 | 0 |
 
 What the first run found, and how each group was settled:
 
@@ -139,6 +141,18 @@ What the first run found, and how each group was settled:
 | The metric name upper-cased, `version` removed, `timezone=False` | **Equivalent**: OpenTelemetry lower-cases names, `0.1.0` is FastAPI's default, SQLite stores no zone | `# pragma: no mutate`; each was checked by running the change |
 
 **The last survivor** was the default `configure_telemetry=True` of `create_app`, together with two mutants of its `if`. Every test passes `False` on purpose, because the console exporters must not run in tests. Two tests in `test_telemetry.py` now patch `configure_otel` and check that `create_app()` calls it by default and keeps its shutdown function, and that `configure_telemetry=False` does not call it. The real function is covered by the end-to-end suite, which mutmut does not run.
+
+**The score had gone stale.** Measured again after the project had grown (links, the session factory,
+more services), the documented 496 of 496 no longer held: 9 mutants survived and 44 had no test at
+all. This is the argument for running mutation testing on a schedule instead of by agreement.
+
+| Survivors | Verdict | Settled by |
+|---|---|---|
+| `autoflush` of the session factory removed, `True` or `None` (4) | **Gap**: nothing depended on it | `test_session_factory_does_not_flush_pending_objects_before_a_query`, which also checks `autoflush is False` |
+| `autocommit=False` of the session factory (2) | **Removed**: it is the default, so the argument did nothing | The argument was deleted from `create_session_factory` |
+| The `NOT EXISTS` of `delete_book` and `delete_borrower` (2) | **Gap**: the foreign key stopped the delete as well, so the conditional `DELETE` could not be told apart from it | `test_delete_guard.py` switches the foreign key off (SQLite) and checks that the record stays |
+| The book or borrower id in the error raised on a foreign key failure (2) | **Gap** | The two unit tests now compare the whole error message |
+| The OpenAPI link helpers (44 without a test) and `_connect_args` (8) | **No test mapped**: they run when the module is imported, before any test, so mutmut cannot say which test covers them | `test_links.py` and `test_database.py` call the helpers directly. `test_openapi.py` checks the published links |
 
 **Three things to know when running it:**
 - mutmut remembers which tests cover which function. After moving lines around, delete the
@@ -278,6 +292,10 @@ otherwise return them naive, so the API would show an ambiguous time.
 | `test_get_db_closes_session_when_request_fails` | Closes the session even when the request raises |
 | `test_database_url_defaults_to_the_local_sqlite_file` | Without `LIBRARY_DATABASE_URL` the URL is `sqlite:///./library.db` |
 | `test_database_url_is_read_from_the_environment` | `LIBRARY_DATABASE_URL` overrides the default |
+| `test_session_factory_binds_sessions_to_the_given_engine` | The sessions it creates use the engine it was given |
+| `test_session_factory_does_not_flush_pending_objects_before_a_query` | `autoflush` is off: a query does not flush a pending object, the services decide when to write |
+| `test_sqlite_connections_may_be_used_from_other_threads` (3 URLs) | SQLite URLs get `check_same_thread=False`, because FastAPI uses worker threads |
+| `test_other_databases_get_no_sqlite_connect_arguments` (2 URLs) | PostgreSQL and other URLs get no SQLite arguments |
 
 ### Test infrastructure (`tests/unit/test_support.py`)
 
@@ -440,6 +458,30 @@ be set only once per process and pytest may run more than once in one process.
 | `test_the_counter_is_a_monotonic_sum_with_the_documented_name_unit_and_description` | The counter's name, unit (`1`), description, and that it only grows |
 | `test_failed_borrow_marks_the_span_as_error_and_is_not_counted` | A `404` borrow: the span has an ERROR status naming `BookNotFoundError` and an `exception` event, and nothing is counted |
 | `test_telemetry_is_flushed_when_the_application_shuts_down` | The lifespan calls `app.state.shutdown_telemetry` when the application stops (the real `configure_otel` is covered by the e2e tests) |
+
+### Delete guard (`tests/integration/test_delete_guard.py`)
+
+The conditional `DELETE ... WHERE NOT EXISTS (an active loan)` is a guard of its own. With the
+foreign key on, the database would refuse the delete as well, so the two cannot be told apart.
+These tests switch the foreign key off (SQLite only) and check that the conditional `DELETE`
+alone keeps the record.
+
+| Test | What it verifies |
+|---|---|
+| `test_delete_book_with_an_active_loan_is_refused_without_the_foreign_key` | `BookHasActiveLoansError`, and the book and its loan are still there |
+| `test_delete_borrower_with_an_active_loan_is_refused_without_the_foreign_key` | `BorrowerHasActiveLoansError`, and the borrower and the loan are still there |
+
+### OpenAPI links (`tests/unit/test_links.py` and `tests/integration/test_openapi.py`)
+
+| Test | What it verifies |
+|---|---|
+| `test_book_link_passes_the_created_id_as_book_id` | The exact link a created book offers |
+| `test_borrower_link_passes_the_created_id_as_borrower_id` | The exact link a created borrower offers |
+| `test_borrower_in_body_link_reuses_the_book_in_the_path_and_the_borrower_in_the_body` | The link from a borrow to the matching return |
+| `test_each_response_offers_the_follow_up_operations_for_its_resource` | The names of the links of each response |
+| `test_openapi_links_every_follow_up_to_an_operation_that_exists` | 10 distinct operations are linked, and every one exists in the document, so a renamed route cannot leave a dangling link |
+| `test_openapi_links_a_created_book_to_the_operations_that_use_its_id` / `..._a_created_borrower_...` | The published links of `POST /books/` and `POST /borrowers/` |
+| `test_openapi_links_a_borrow_to_the_return_of_the_same_copy` | The whole `ReturnBook` link of `POST /books/{id}/borrow` |
 
 ### Update and delete (`tests/integration/test_update_delete_api.py`)
 

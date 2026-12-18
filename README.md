@@ -206,7 +206,7 @@ uv run pytest --cov=app --cov-report=term-missing
 uv run mutmut run
 ```
 
-Line coverage is 98% (the build fails below 90%), and mutation testing kills all 496 mutants:
+Line coverage is 98% (the build fails below 90%), and mutation testing kills all 578 mutants:
 the tests do not only run the code, they notice when it is changed. For a full description of
 every test case, see [TESTING.md](TESTING.md). For the reasoning behind the test levels, see
 [TEST_STRATEGY.md](TEST_STRATEGY.md).
