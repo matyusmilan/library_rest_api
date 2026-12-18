@@ -112,6 +112,63 @@ def test_openapi_documents_the_isbn_pattern(client):
     assert "pattern" in isbn
 
 
+def _links(client, path: str, method: str, status: str) -> dict:
+    return _openapi(client)["paths"][path][method]["responses"][status]["links"]
+
+
+def test_openapi_links_every_follow_up_to_an_operation_that_exists(client):
+    document = _openapi(client)
+    operation_ids = {
+        operation["operationId"]
+        for path_item in document["paths"].values()
+        for operation in path_item.values()
+    }
+    linked_ids = {
+        link["operationId"]
+        for path_item in document["paths"].values()
+        for operation in path_item.values()
+        for response in operation["responses"].values()
+        for link in response.get("links", {}).values()
+    }
+
+    assert len(linked_ids) == 10
+    assert linked_ids <= operation_ids
+
+
+def test_openapi_links_a_created_book_to_the_operations_that_use_its_id(client):
+    links = _links(client, "/books/", "post", "201")
+
+    assert set(links) == {"GetBook", "UpdateBook", "DeleteBook", "BorrowBook"}
+    assert links["GetBook"]["operationId"] == "get_book_books__book_id__get"
+    assert all(link["parameters"] == {"book_id": "$response.body#/id"} for link in links.values())
+
+
+def test_openapi_links_a_created_borrower_to_the_operations_that_use_its_id(client):
+    links = _links(client, "/borrowers/", "post", "201")
+
+    assert set(links) == {
+        "GetBorrower",
+        "UpdateBorrower",
+        "DeleteBorrower",
+        "ListBorrowerLoans",
+        "GetBorrowedBooks",
+    }
+    assert all(
+        link["parameters"] == {"borrower_id": "$response.body#/id"} for link in links.values()
+    )
+
+
+def test_openapi_links_a_borrow_to_the_return_of_the_same_copy(client):
+    links = _links(client, "/books/{book_id}/borrow", "post", "200")
+
+    assert links["ReturnBook"] == {
+        "operationId": "return_book_books__book_id__return_post",
+        "parameters": {"book_id": "$request.path.book_id"},
+        "requestBody": {"borrower_id": "$request.body#/borrower_id"},
+        "description": "Return the copy the same borrower just took.",
+    }
+
+
 def test_openapi_documents_the_email_form_the_api_enforces(client):
     schemas = _openapi(client)["components"]["schemas"]
     create = schemas["BorrowerCreate"]["properties"]["email"]

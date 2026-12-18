@@ -230,8 +230,10 @@ def test_delete_book_stopped_by_the_foreign_key_raises_conflict_and_rolls_back(m
     stub_lookups(mock_db, book=make_book())
     # the first execute (returned loans) works, the conditional DELETE hits the foreign key
     mock_db.execute.side_effect = [MagicMock(), IntegrityError("DELETE", {}, Exception())]
-    with pytest.raises(BookHasActiveLoansError):
+    with pytest.raises(BookHasActiveLoansError) as error:
         delete_book(mock_db, book_id=1)
+
+    assert str(error.value) == str(BookHasActiveLoansError(1))
     mock_db.rollback.assert_called_once()
     mock_db.commit.assert_not_called()
 

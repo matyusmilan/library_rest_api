@@ -37,7 +37,7 @@ class Base(DeclarativeBase):
 
 
 def create_session_factory(bind: Engine) -> sessionmaker[Session]:
-    return sessionmaker(autocommit=False, autoflush=False, bind=bind)
+    return sessionmaker(autoflush=False, bind=bind)
 
 
 def get_db(request: Request) -> Generator[Session, None, None]:
