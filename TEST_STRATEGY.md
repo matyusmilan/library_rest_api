@@ -110,6 +110,78 @@ Mutation testing is not in CI yet. It is a local gate by agreement (see
 [Mutation testing](TESTING.md#mutation-testing)). Running it on a schedule is a possible next
 step.
 
+### What triggers what
+
+Three workflows start at the same time and do not wait for each other. A pull request can be
+merged when all of them are green.
+
+```mermaid
+flowchart TD
+  subgraph LOCAL["Your machine"]
+    direction TB
+    COMMIT["git commit"] --> HOOKS["pre-commit hooks<br/>ruff lint + format, uv.lock check,<br/>English-only text, YAML/TOML,<br/>commit message format"]
+    MUT["uv run mutmut run<br/>(by hand, 2-3 min, not in CI)"]
+  end
+
+  HOOKS -->|git push| PUSH(["push to main"])
+  PR(["pull request to main<br/>(you or Dependabot)"])
+  CRON(["every Monday 06:00"])
+  DEP(["Dependabot, weekly<br/>opens update PRs"]) --> PR
+
+  PUSH --> CI
+  PR --> CI
+  PUSH --> LINT
+  PR --> LINT
+  PUSH --> AUDIT
+  PR --> AUDIT
+  CRON --> AUDIT
+
+  subgraph CI["CI (ci.yml): all jobs start at once"]
+    direction TB
+    TEST["test<br/>unit, integration, security (-n auto)<br/>concurrency (serial)<br/>coverage run, fails below 90%"]
+    PG["postgres<br/>71 tests on PostgreSQL 17"]
+    SUITES["suites (matrix)<br/>e2e | contract | property"]
+    REPORT["report (report.yml)<br/>runs after all three,<br/>also if one of them failed"]
+    TEST --> REPORT
+    PG --> REPORT
+    SUITES --> REPORT
+  end
+
+  subgraph LINT["Lint (lint.yml): 3 jobs in parallel"]
+    direction TB
+    RUFF["ruff<br/>lint + format check"]
+    BANDIT["bandit<br/>security scan of app/"]
+    PCJOB["pre-commit<br/>all hooks on all files<br/>(ruff hooks skipped)"]
+  end
+
+  subgraph AUDITG["Dependency audit (audit.yml)"]
+    AUDIT["uv audit<br/>known vulnerabilities in uv.lock"]
+  end
+
+  REPORT --> ART["Allure report as artifact<br/>+ summary table<br/>(every run)"]
+  REPORT -->|only push to main| PAGES["GitHub Pages<br/>report with history"]
+
+  CI --> GATE{"All green?"}
+  LINT --> GATE
+  AUDIT --> GATE
+  GATE -->|yes| MERGE["PR can be merged"]
+  GATE -->|no| FIX["fix, or the Dependabot PR waits"]
+
+  classDef trigger fill:#e8f0fe,stroke:#4a6fa5;
+  classDef gate fill:#fff4d6,stroke:#b8860b;
+  class PUSH,PR,CRON,DEP trigger;
+  class GATE gate;
+```
+
+| Event | CI | Lint | Dependency audit |
+|---|---|---|---|
+| `git commit` (local) | | the pre-commit hooks | |
+| Push to `main` | runs | runs | runs |
+| Pull request to `main` | runs | runs | runs |
+| Every Monday 06:00 | | | runs |
+| Dependabot, weekly | | | opens update PRs, which start the rows above |
+| By hand | | | `mutmut run` (local only) |
+
 ## 6. Quality gates and exit criteria
 
 A change is done when all of this holds:
